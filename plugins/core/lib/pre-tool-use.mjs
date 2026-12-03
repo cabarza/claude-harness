@@ -52,17 +52,27 @@ export function decide(input, env = process.env) {
   return combine(findings);
 }
 
+/**
+ * pnpm es el estándar (§16, §28 U5). Devuelve false solo si el repo declara explícitamente npm o yarn
+ * (lockfile propio o packageManager); sin marcas (repo nuevo, carpeta sin package.json) se asume pnpm.
+ */
 export function isPnpmRepo(cwd) {
   let dir = resolve(cwd);
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 8; i++) {
     if (existsSync(join(dir, 'pnpm-lock.yaml')) || existsSync(join(dir, 'pnpm-workspace.yaml'))) return true;
+    if (['package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock'].some((f) => existsSync(join(dir, f)))) return false;
     const pkg = join(dir, 'package.json');
     if (existsSync(pkg)) {
-      try { if (/^pnpm@/.test(JSON.parse(readFileSync(pkg, 'utf8')).packageManager ?? '')) return true; } catch { /* ignore */ }
+      try {
+        const pm = JSON.parse(readFileSync(pkg, 'utf8')).packageManager ?? '';
+        if (/^pnpm@/.test(pm)) return true;
+        if (/^(npm|yarn)@/.test(pm)) return false;
+      } catch { /* ignore */ }
     }
+    if (existsSync(join(dir, '.git'))) break; // no salir del repo
     const parent = resolve(dir, '..');
     if (parent === dir) break;
     dir = parent;
   }
-  return false;
+  return true;
 }

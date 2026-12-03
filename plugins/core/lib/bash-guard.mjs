@@ -293,7 +293,7 @@ function pnpmRule({ argv }, ctx) {
   if (!isPnpm) return null;
   const sub = argv[1];
   if (b === 'yarn' || ['install', 'i', 'ci', 'add', 'update', 'uninstall', 'remove', 'rm', 'un', 'up'].includes(sub)) {
-    return ask('Este repo usa pnpm (§16): usa `pnpm` en lugar de npm/yarn para no generar otro lockfile.');
+    return ask('El gestor estándar es pnpm (§16): usa `pnpm` en lugar de npm/yarn para no generar otro lockfile ni un package.json accidental.');
   }
   return null;
 }

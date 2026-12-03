@@ -114,3 +114,22 @@ describe('SubagentStop', () => {
 });
 
 void writeFileSync;
+
+describe('pnpm por defecto (§16)', () => {
+  const npmCmd = (cwd) => hook('pre-tool-use.mjs', { tool_name: 'Bash', tool_input: { command: 'npm install lodash' }, cwd });
+  test('pide confirmación en un repo sin package.json', () => {
+    const r = tmpRepo({ files: { 'README.md': '# docs\n' } });
+    assert.equal(decisionOf(npmCmd(r.dir)), 'ask');
+    r.cleanup();
+  });
+  test('pide confirmación en un repo pnpm', () => {
+    const r = tmpRepo({ files: { 'package.json': '{"packageManager":"pnpm@9.0.0"}' } });
+    assert.equal(decisionOf(npmCmd(r.dir)), 'ask');
+    r.cleanup();
+  });
+  test('permite npm si el repo usa npm explícitamente', () => {
+    const r = tmpRepo({ files: { 'package.json': '{}', 'package-lock.json': '{}' } });
+    assert.equal(decisionOf(npmCmd(r.dir)), null);
+    r.cleanup();
+  });
+});

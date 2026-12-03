@@ -1,0 +1,16 @@
+{
+  "name": "claude-harness",
+  "owner": { "name": "FDE" },
+  "metadata": {
+    "description": "Harness SDD multirepo: guardrails de seguridad, QA automatizado y flujo de entrega",
+    "version": "0.1.0"
+  },
+  "plugins": [
+    {
+      "name": "core",
+      "source": "./plugins/core",
+      "description": "Núcleo del harness: hooks de seguridad, integridad de tests y scripts harness",
+      "version": "0.1.0"
+    }
+  ]
+}

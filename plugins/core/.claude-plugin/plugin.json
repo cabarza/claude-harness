@@ -1,0 +1,7 @@
+{
+  "name": "core",
+  "version": "0.1.0",
+  "description": "Núcleo del harness: hooks de seguridad (deny CI/prod, archivos protegidos, aislamiento por engagement), integridad de tests, bitácora y scripts harness",
+  "author": { "name": "FDE" },
+  "license": "MIT"
+}

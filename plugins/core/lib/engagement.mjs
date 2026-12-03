@@ -1,0 +1,82 @@
+// Perfil del engagement activo (acuerdo §10): aislamiento por cliente y validación de remote.
+import { existsSync, readFileSync } from 'node:fs';
+import { join, resolve, sep } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { parseYaml } from './yaml-lite.mjs';
+import { DEFAULT_PROTECTED_BRANCHES } from './policy.mjs';
+
+/** Ruta del perfil activo: HARNESS_PROFILE > $CLAUDE_CONFIG_DIR/harness/profile.yaml. Sin perfil = sin engagement. */
+export function locateProfile(env = process.env) {
+  if (env.HARNESS_PROFILE) return resolve(expandHome(env.HARNESS_PROFILE));
+  if (env.CLAUDE_CONFIG_DIR) {
+    const p = join(expandHome(env.CLAUDE_CONFIG_DIR), 'harness', 'profile.yaml');
+    if (existsSync(p)) return p;
+  }
+  return null;
+}
+
+export function loadProfile(env = process.env) {
+  const path = locateProfile(env);
+  if (!path) return { active: false, protectedBranches: DEFAULT_PROTECTED_BRANCHES };
+  if (!existsSync(path)) {
+    return { active: true, path, error: `El perfil ${path} no existe.`, protectedBranches: DEFAULT_PROTECTED_BRANCHES };
+  }
+  let data;
+  try { data = parseYaml(readFileSync(path, 'utf8')); } catch (err) {
+    return { active: true, path, error: `Perfil ilegible: ${err.message}`, protectedBranches: DEFAULT_PROTECTED_BRANCHES };
+  }
+  const git = data.git ?? {};
+  return {
+    active: true,
+    path,
+    client: data.client ?? null,
+    root: data.root ? resolve(expandHome(String(data.root))) : null,
+    regulated: data.regulated === true,
+    remotes: toArray(git.remotes),
+    protectedBranches: toArray(git.protected_branches).length ? toArray(git.protected_branches) : DEFAULT_PROTECTED_BRANCHES,
+    allowPaths: toArray(data.isolation?.allow_paths).map((p) => resolve(expandHome(String(p)))),
+    raw: data,
+  };
+}
+
+function toArray(v) { return v == null ? [] : Array.isArray(v) ? v.map(String) : [String(v)]; }
+
+export function expandHome(p) {
+  return String(p).replace(/^~(?=$|\/)/, homedir());
+}
+
+/** Normaliza https://github.com/o/r.git, git@github.com:o/r.git, ssh://git@github.com/o/r → github.com/o/r */
+export function normalizeRemote(url) {
+  let u = String(url).trim();
+  u = u.replace(/^[a-z+]+:\/\//i, '');
+  u = u.replace(/^[^@/]+@/, '');
+  u = u.replace(/^([^/:]+):(?!\d)/, '$1/');
+  u = u.replace(/^([^/:]+):\d+\//, '$1/');
+  u = u.replace(/\.git$/, '').replace(/\/+$/, '');
+  return u.toLowerCase();
+}
+
+function globToRegex(glob) {
+  const esc = normalizeRemote(glob).replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*').replace(/\?/g, '.');
+  return new RegExp(`^${esc}$`);
+}
+
+/** true si todos los remotes del repo coinciden con algún patrón del perfil. Sin remotes = true. */
+export function remotesAllowed(urls, patterns) {
+  if (!patterns?.length) return { ok: true, offending: [] };
+  const res = patterns.map(globToRegex);
+  const offending = urls.filter((u) => !res.some((re) => re.test(normalizeRemote(u))));
+  return { ok: offending.length === 0, offending };
+}
+
+/** Rutas permitidas: raíz del engagement, plugin del harness, scratch de Claude (tmp/claude-*), config dir del cliente y allow_paths. */
+export function pathAllowed(target, profile, env = process.env) {
+  if (!profile?.active || !profile.root) return true;
+  const abs = resolve(expandHome(String(target)));
+  const allowed = [profile.root, ...profile.allowPaths];
+  const tmpScratch = [tmpdir(), '/tmp'].map((t) => resolve(t));
+  if (tmpScratch.some((t) => abs.startsWith(t + sep) && /^claude-/.test(abs.slice(t.length + 1)))) return true;
+  if (env.CLAUDE_PLUGIN_ROOT) allowed.push(resolve(env.CLAUDE_PLUGIN_ROOT));
+  if (env.CLAUDE_CONFIG_DIR) allowed.push(resolve(expandHome(env.CLAUDE_CONFIG_DIR)));
+  return allowed.some((root) => abs === root || abs.startsWith(root.endsWith(sep) ? root : root + sep));
+}

@@ -525,7 +525,7 @@ Los workflows no cambian. Estimación: unas 2 semanas.
 - La aprobación humana de prod **no es QA**: es una decisión de negocio sobre evidencia automática (`release-evidence.md`).
 
 ### Mecanismos que impiden "QA de teatro"
-1. **Escenarios trazables.** Cada escenario WHEN/THEN de OpenSpec lleva el ID `SC-<change>-<n>`.
+1. **Escenarios trazables.** Cada escenario WHEN/THEN de OpenSpec lleva el ID `SC-<TICKET>-<n>` (p. ej. `SC-PROJ-123-1`; el ticket en mayúsculas).
    - `harness tracker get` mapea los criterios de aceptación del ticket a los `SC-*`.
    - `harness spec-coverage` cruza los `SC-*` con los reportes JUnit XML, Playwright y Maestro.
 2. **Separación entre quien escribe las pruebas y quien implementa** (tier medio y alto).

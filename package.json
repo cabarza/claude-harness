@@ -1,0 +1,12 @@
+{
+  "name": "claude-harness",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Marketplace de plugins de Claude Code para desarrollo SDD multirepo (FDE)",
+  "engines": { "node": ">=22.23.4" },
+  "scripts": {
+    "test": "node --test --test-reporter=spec \"tests/**/*.test.mjs\"",
+    "validate": "claude plugin validate .claude-plugin/marketplace.json && claude plugin validate plugins/core"
+  }
+}

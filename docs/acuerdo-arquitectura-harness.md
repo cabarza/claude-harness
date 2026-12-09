@@ -779,3 +779,23 @@ Mandan sobre las Partes I y II.
 - **Riesgo aceptado:** cualquier colaborador con permiso de escritura puede saltarse los gates. El riesgo se registra en el `/handoff`.
 - **Clientes con plan de pago:** si el repo de un cliente FDE tiene plan de pago, se usan sus rulesets.
 - **Datos regulados:** si el perfil marca `regulated: true` y el repo es privado Free, se requiere un waiver explícito del cliente.
+
+## 29. Piloto PiggyBank (decisiones del 2026-12-08)
+Mandan sobre las Partes I y II para el piloto. El proyecto es PiggyBank: tracker Jira `PBK`, 5 repos en `github.com/cabarza/piggy-bank-*` y backlog en `piggy-bank-docs/backlog`.
+
+| Repo | Responsabilidad | Stack | Pack |
+|---|---|---|---|
+| `piggy-bank-docs` | **Hub de specs**: changes OpenSpec (`SC-PBK-<n>-<m>`), ADRs, runbooks, negocio y arquitectura | Markdown | core |
+| `piggy-bank-back` | API y dueño del contrato OpenAPI, publicado como artefacto | NestJS + Prisma (solo introspección) | core, pack-nest |
+| `piggy-bank-liquibase` | Único dueño del esquema | Liquibase 5.x Community | core, pack-pg |
+| `piggy-bank-front` | App móvil y web | Expo (RN + web) | core, pack-rn, pack-react |
+| `piggy-bank-landing` | Sitio público | Astro | core (solo estándares) |
+
+| # | Decisión | Efecto |
+|---|---|---|
+| P1 | `docs` es el hub de specs | `/propose` crea el change en `docs/openspec/changes/<PBK-n>-<slug>/`. Los PRs de los repos de código lo referencian con `Refs: PBK-n`. `harness spec-coverage --specs <ruta a docs>/openspec` en local y, en CI, con checkout de `docs` |
+| P2 | Contrato en `back` | `back/contracts/openapi.yaml` es la fuente. La CI lo publica como artefacto versionado y `front` genera su cliente desde el artefacto, nunca desde una copia editada a mano |
+| P3 | Liquibase en repo propio | Un cambio de esquema hace primero su PR en `liquibase` y después va el de `back`. Prisma usa `db pull` contra una BD migrada por Liquibase y nunca migra. En el deploy, Liquibase corre antes que `back`. Todo PR de `liquibase` es como mínimo de tier medio |
+| P4 | Front Expo | Las E2E son Playwright sobre el build web y Maestro en Android, sin iOS (U4). `react-conventions` y `responsive-ui` aplican a la parte web |
+| P5 | Landing Astro | Solo estándares comunes (README, commits, semver, CI). Sin skill específica: es tier bajo salvo formularios o analytics |
+| P6 | Flujo de desarrollo | El E02-02 del backlog se cubre con `docs/GUIA.md`, adaptada a PBK |

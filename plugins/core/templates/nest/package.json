@@ -1,0 +1,20 @@
+{
+  "name": "@@REPO@@",
+  "version": "0.0.0",
+  "private": true,
+  "packageManager": "pnpm@@@PNPM_VERSION@@",
+  "engines": { "node": ">=@@NODE_VERSION@@" },
+  "scripts": {
+    "prepare": "lefthook install",
+    "contract:lint": "spectral lint contracts/openapi.yaml",
+    "contract:bundle": "redocly bundle contracts/openapi.yaml -o dist/contracts/openapi.json"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^19.0.0",
+    "@commitlint/config-conventional": "^19.0.0",
+    "@redocly/cli": "^1.0.0",
+    "@stoplight/spectral-cli": "^6.0.0",
+    "lefthook": "^1.0.0",
+    "markdownlint-cli2": "^0.17.0"
+  }
+}

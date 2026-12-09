@@ -1,0 +1,20 @@
+{
+  "name": "@@REPO@@",
+  "private": true,
+  "packageManager": "pnpm@@@PNPM_VERSION@@",
+  "engines": { "node": ">=@@NODE_VERSION@@" },
+  "scripts": {
+    "prepare": "lefthook install",
+    "api:gen": "openapi-typescript ./contracts/openapi.json -o src/api/schema.d.ts",
+    "e2e:web": "playwright test"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.0.0",
+    "@commitlint/cli": "^19.0.0",
+    "@commitlint/config-conventional": "^19.0.0",
+    "@playwright/test": "^1.0.0",
+    "lefthook": "^1.0.0",
+    "markdownlint-cli2": "^0.17.0",
+    "openapi-typescript": "^7.0.0"
+  }
+}

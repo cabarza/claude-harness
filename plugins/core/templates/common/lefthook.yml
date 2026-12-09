@@ -1,0 +1,15 @@
+# Hooks locales de git (lefthook). Se instalan con `pnpm install` (script prepare).
+commit-msg:
+  commands:
+    commitlint:
+      run: pnpm exec commitlint --edit {1}
+pre-commit:
+  parallel: true
+  commands:
+    markdown:
+      glob: "*.md"
+      run: pnpm exec markdownlint-cli2 {staged_files}
+pre-push:
+  commands:
+    verify:
+      run: task verify:changed

@@ -26,7 +26,7 @@
 | Quién | Hace |
 |---|---|
 | **Persona (FDE / tech lead)** | Prioriza los tickets, aprueba la propuesta en tier medio y alto, revisa y mergea los PRs a `develop`/`main`, mergea el release y el PR de promoción a prod, ejecuta `tofu apply` y relanza jobs con falla de infra |
-| **Agente orquestador** (sesión principal) | Propone, planifica, lanza los subagentes, integra los hijos en el padre, hace push, abre PRs y corrige la CI |
+| **Agente orquestador** (sesión principal) | Propone, planifica, lanza los subagentes, hace push de ramas feature, abre los PRs (hijo → padre y padre → develop) y corrige la CI. Nunca mergea |
 | **Subagentes** | `Explore`, `contract-author`, `test-writer`, `implementer` y los revisores (ver §8) |
 | **CI (GitHub Actions)** | Verifica todo, despliega a dev y staging, abre el PR de promoción a prod y despliega a prod después del merge humano |
 
@@ -192,3 +192,40 @@ develop ──► feature/PROJ-123-login-otp            (padre, efímera)
 - [ ] Sin datos reales en el entorno del agente; las fixtures son sintéticas.
 - [ ] README con las secciones estándar (`harness readme-check`).
 - [ ] Cada criterio de aceptación tiene su `SC-*` y su test en verde.
+
+## 13. Piloto PiggyBank (PBK) paso a paso
+Decisiones del piloto: §29 del acuerdo. `piggy-bank-docs` es el hub de specs, el contrato vive en `back` y el esquema en `liquibase`.
+
+**Una vez:**
+1. Instala el marketplace y los plugins:
+   ```bash
+   claude plugin marketplace add <ruta>/claude-harness
+   claude plugin install core@claude-harness
+   claude plugin install pack-nest@claude-harness
+   claude plugin install pack-rn@claude-harness
+   claude plugin install pack-react@claude-harness
+   claude plugin install pack-pg@claude-harness
+   ```
+2. Configura el perfil `~/engagements/piggybank/profile.yaml`, con la sección `tracker` (`type: jira`, `url`, `project: PBK`), y el alias `claude-pbk`.
+3. Crea `~/.claude/harness/secrets/jira.json` con `{"email": "...", "token": "<API token de Atlassian>"}`. Lo creas tú; el agente no puede leerlo.
+4. Comprueba la conexión con Jira: `harness tracker get PBK-1`.
+
+**Scaffold de cada repo** (tickets E02–E05 del backlog). Desde la sesión `claude-pbk`, en una rama `feature/PBK-<n>-harness-bootstrap`:
+
+| Repo | Comando |
+|---|---|
+| docs | `harness scaffold docs --dest . --var PROJECT=PiggyBank --var REPO=piggy-bank-docs --var TICKET_KEY=PBK --var DESCRIPTION="..."` |
+| liquibase | `harness scaffold liquibase …` |
+| back | `harness scaffold nest …` después de `nest new` |
+| front | `harness scaffold expo …` después de `create-expo-app` |
+| landing | `harness scaffold astro …` después de `create astro` |
+
+El scaffold no pisa archivos existentes: solo fusiona `package.json`. Revisa el diff y abre el PR hacia `develop`.
+
+**Cada feature:**
+1. `/propose PBK-<n>`: crea la propuesta en `piggy-bank-docs` y las ramas padre en los repos afectados.
+2. Apruebas la propuesta.
+3. `/apply PBK-<n>`: corre las oleadas en orden `liquibase` → `back` → `front`. Cada hijo abre su PR al padre y tú los mergeas.
+4. `/review`: abre el PR padre → `develop` y mueve el ticket a In Review.
+5. Lo mergeas.
+6. `/archive PBK-<n>`: archiva la propuesta.

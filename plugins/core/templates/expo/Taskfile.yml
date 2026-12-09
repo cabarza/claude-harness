@@ -1,0 +1,56 @@
+version: '3'
+
+vars:
+  BASE: '{{.BASE | default "origin/develop"}}'
+
+tasks:
+  dev:
+    cmds:
+      - pnpm expo start
+  api:gen:
+    desc: Cliente generado desde el artefacto OpenAPI publicado por el back (§29 P2); nunca se edita a mano
+    cmds:
+      - 'pnpm api:gen'
+  lint:
+    cmds:
+      - pnpm lint
+  typecheck:
+    cmds:
+      - pnpm exec tsc --noEmit
+  test:
+    cmds:
+      - pnpm test -- --ci
+  verify:
+    cmds:
+      - task: lint
+      - task: typecheck
+      - task: test
+      - task: integrity
+  verify:changed:
+    cmds:
+      - task: lint
+      - task: typecheck
+      - 'pnpm test -- --ci --changedSince={{.BASE}}'
+      - task: integrity
+  integrity:
+    desc: Integridad de tests (harness). Si el harness no está instalado se omite; en CI lo exige el workflow.
+    cmds:
+      - 'if command -v harness >/dev/null 2>&1; then harness test-integrity --base {{.BASE}}; else echo "harness no instalado: se omite test-integrity"; fi'
+  build:web:
+    cmds:
+      - pnpm exec expo export --platform web
+  e2e:
+    desc: Playwright sobre el build web (multi-viewport + axe)
+    cmds:
+      - task: build:web
+      - 'pnpm e2e:web'
+  e2e:mobile:
+    desc: Maestro en Android (sin iOS, §28 U4). Requiere emulador o dispositivo
+    cmds:
+      - maestro test .maestro/
+  ci:
+    cmds:
+      - task: lint
+      - task: typecheck
+      - task: test
+      - task: build:web

@@ -1,0 +1,35 @@
+# Control detectivo (§28 U3): sin protección de ramas en GitHub Free, detecta pushes directos a main/develop.
+name: guard-direct-push
+on:
+  push:
+    branches: [main, develop]
+permissions:
+  contents: read
+  pull-requests: read
+  issues: write
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const commits = context.payload.commits ?? [];
+            const orphans = [];
+            for (const c of commits) {
+              const { data: prs } = await github.rest.repos.listPullRequestsAssociatedWithCommit({ owner, repo, commit_sha: c.id });
+              const merged = prs.some((p) => p.merged_at);
+              // Los commits de release-please llegan por su propio PR; los de merge de PR también.
+              if (!merged) orphans.push(`${c.id.slice(0, 7)} ${c.message.split('\n')[0]} (${c.author?.username ?? c.author?.name})`);
+            }
+            if (orphans.length) {
+              const ref = context.ref.replace('refs/heads/', '');
+              await github.rest.issues.create({
+                owner, repo,
+                title: `Push directo a ${ref} sin PR`,
+                body: `Se detectaron commits en \`${ref}\` sin un PR mergeado asociado:\n\n${orphans.map((o) => `- ${o}`).join('\n')}\n\nRevisa y, si corresponde, revierte por PR.`,
+                labels: ['guard-direct-push'],
+              });
+              core.setFailed(`Commits sin PR en ${ref}: ${orphans.length}`);
+            }

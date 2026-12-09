@@ -16,9 +16,9 @@ Implementa el change `$ARGUMENTS` según la propuesta aprobada en el hub de spec
 2. **Tests.** Lanza `test-writer` por modo (`unit`, `int`, `e2e-web`, `e2e-mobile`).
    - Como máximo 3 en paralelo, solo si sus rutas son disjuntas. Sin `--parallel`, se ejecutan en secuencia.
    - Con la salida de cada uno, ejecuta `harness lock-tests add <archivos>` y commitea `.harness/locked-tests` en su rama.
-3. **Implementación.** Lanza un `implementer` por hijo o capa (`liquibase`, `back`, `front-web`, `front-mobile`), cada uno en `feature/<TICKET>-<slug>--<parte>`.
+3. **Implementación.** Lanza un `implementer` por hijo o capa, según los repos de `harness project` (`schema`, `api`, `app` web o móvil), cada uno en `feature/<TICKET>-<slug>--<parte>`.
    - Nunca en paralelo: el changelog maestro de Liquibase, `contracts/`, los lockfiles, `.github/workflows` ni los cambios de tier alto.
-   - El orden lo marca la dependencia: `liquibase` → `back` → `front`.
+   - El orden lo marca la dependencia: `schema` → `api` → `app`.
 4. **PRs.** Por cada hijo, abre un PR hijo → padre con `gh pr create --base feature/<TICKET>-<slug>`.
    - Título en Conventional Commits; cuerpo con `Refs: <TICKET>` y los SC que cubre.
    - **No mergeas.** Lo hace una persona (§28 U1).

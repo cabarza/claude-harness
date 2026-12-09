@@ -19,7 +19,7 @@ QA 100 % automático (§19): cada escenario `SC-*` tiene al menos un test **no t
 
 ## Reglas
 1. **El ID SC va en el nombre del test** (`it('SC-PROJ-12-2 rechaza monto 0', …)`) y cada runner emite **JUnit XML**. Gate: `harness spec-coverage` = 100 % en la CI del PR padre; busca el ID en `name`/`classname` de los `<testcase>` y exige al menos uno en verde.
-2. **En Acme la spec está en el hub** (§29 P1): `harness spec-coverage --specs <ruta-docs>/openspec/changes/<PROJ-n>-<slug> --reports <dir>`. `--change` busca en `openspec/changes` del repo actual, así que en los repos de código usa `--specs`.
+2. **Con hub de specs, la spec está en otro repo** (§29 P1): `harness spec-coverage --change <KEY>-<n>-<slug> --reports <dir>` toma el repo con rol `specs` del perfil (`harness project specs`). En CI, sin perfil, pasa `--specs <checkout del hub>/openspec`.
 3. **Nivel más bajo que prueba el THEN.** Regla de negocio ⇒ unit; contrato, authz, BD ⇒ integración; recorrido de usuario ⇒ E2E. Un SC de authz (401/403/404) siempre tiene test de integración con dos usuarios.
 4. **Pirámide por stack** (§19, §28 U5):
 
@@ -52,12 +52,12 @@ QA 100 % automático (§19): cada escenario `SC-*` tiene al menos un test **no t
 Test de integración NestJS del escenario `SC-PROJ-12-2` (escrito en rojo por `test-writer`):
 
 ```ts
-// test/int/savings-goals.int.spec.ts  → reconocido por isTestFile; JUnit vía jest-junit
+// test/int/budgets.int.spec.ts  → reconocido por isTestFile; JUnit vía jest-junit
 import request from 'supertest';
 import { bootstrapTestApp, tokenFor, TestApp } from '../support/app';   // Testcontainers + Liquibase (globalSetup)
 import { userFactory } from '../support/factories';                     // faker-js con seed fija
 
-describe('POST /v1/savings-goals (createSavingsGoal)', () => {
+describe('POST /v1/budgets (createBudget)', () => {
   let t: TestApp;
   beforeAll(async () => { t = await bootstrapTestApp(); });
   afterAll(async () => { await t.close(); });
@@ -65,15 +65,15 @@ describe('POST /v1/savings-goals (createSavingsGoal)', () => {
   it('SC-PROJ-12-2 rechaza amount = 0 con 422 problem+json', async () => {
     const user = await userFactory.create(t);                 // datos propios, sintéticos
     const res = await request(t.http)
-      .post('/v1/savings-goals')
+      .post('/v1/budgets')
       .set('Authorization', `Bearer ${await tokenFor(t, user)}`)
       .send({ month: '2026-12', amount: 0 });
 
     expect(res.status).toBe(422);                             // THEN observable
     expect(res.headers['content-type']).toMatch(/^application\/problem\+json/);
     expect(res.body).toMatchObject({ status: 422, type: expect.stringMatching(/invalid-amount$/) });
-    expect(await t.db.savingsGoal.count({ where: { ownerId: user.id } })).toBe(0);   // sin efecto lateral
-    t.expectMatchesContract(res, 'createSavingsGoal');        // validador OpenAPI de la respuesta
+    expect(await t.db.budget.count({ where: { ownerId: user.id } })).toBe(0);   // sin efecto lateral
+    t.expectMatchesContract(res, 'createBudget');        // validador OpenAPI de la respuesta
   });
 });
 ```
@@ -92,7 +92,7 @@ describe('POST /v1/savings-goals (createSavingsGoal)', () => {
 | Error | Corrección |
 |---|---|
 | ID SC solo en un comentario | Debe ir en el nombre del test (lo lee el JUnit) |
-| `spec-coverage --change PROJ-12-…` en `back` | `--specs <ruta-docs>/openspec/changes/PROJ-12-…` |
+| `spec-coverage --specs` apuntando a una copia local de la spec | Sin `--specs`: usa el repo `specs` del perfil (`harness project specs`) |
 | Mockear el repositorio en un test de integración | Postgres real con Testcontainers |
 | `expect(res.status).toBeDefined()` | Afirmar el valor y el efecto del THEN |
 | Implementer "arregla" el test fijado | Cambiar la spec y volver a correr `test-writer` |

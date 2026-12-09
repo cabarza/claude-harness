@@ -8,7 +8,7 @@ Resumen para decisiones de diseño. **No es asesoría legal**: ante dudas de int
 - Recoge los principios habituales: licitud y lealtad, finalidad, proporcionalidad (minimización), calidad, responsabilidad, seguridad, transparencia y confidencialidad.
 - **Bases de licitud** (resumen): consentimiento; obligación legal; ejecución de un contrato o medidas precontractuales a petición del titular; interés legítimo del responsable (ponderado frente a los derechos del titular); otras previstas en la ley. Verifica el texto vigente antes de invocar una base distinta de contrato u obligación legal.
 - **Derechos del titular:** acceso, rectificación, supresión, oposición, portabilidad y bloqueo; además, reglas sobre decisiones basadas únicamente en tratamiento automatizado.
-- **Datos sensibles:** trato reforzado. Ojo: la definición chilena (Ley 19.628) incluye históricamente la **situación socioeconómica** además de salud, biometría, origen, creencias, vida sexual, etc. Para una app de ahorro, confirma con asesoría si los datos financieros del usuario caen en esa categoría; si hay duda, clasifícalos como `sensitive`.
+- **Datos sensibles:** trato reforzado. Ojo: la definición chilena (Ley 19.628) incluye históricamente la **situación socioeconómica** además de salud, biometría, origen, creencias, vida sexual, etc. Para una app financiera, confirma con asesoría si los datos financieros del usuario caen en esa categoría; si hay duda, clasifícalos como `sensitive`.
 - **Brechas de seguridad:** se notifican a la Agencia sin dilaciones indebidas y, en ciertos casos, a los titulares afectados.
 - Contempla un modelo de prevención de infracciones (cumplimiento voluntario) que la Agencia puede certificar.
 

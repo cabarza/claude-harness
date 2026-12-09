@@ -2,12 +2,12 @@
 
 Toda la lógica vive en el Taskfile y en contenedores fijados por digest; el YAML de CI solo llama a `task`. Los nombres de tareas son la convención del harness; ajústalos al Taskfile real del repo si difieren.
 
-## Estructura del repo `liquibase`
+## Estructura del repo `schema` (Liquibase)
 ```
 db/changelog/
   db.changelog-master.xml   # prod y todos los ambientes: solo DDL y datos de referencia
   changelog-e2e.xml         # incluye el maestro + seeds con context="e2e"
-  changes/PROJ-<n>.xml       # un archivo por ticket
+  changes/<KEY>-<n>.xml       # un archivo por ticket
   seeds/e2e/*.xml           # solo los incluye changelog-e2e.xml
 compose.yaml                # Postgres efímero para DB-proof local
 Taskfile.yml
@@ -48,6 +48,6 @@ En el host, vía `aws ssm send-command` lanzado por el workflow (nunca por el ag
 Credenciales de BD: por variables de entorno inyectadas desde SSM/vault en el host. Nunca en el changelog, el Taskfile ni el repo.
 
 ## Coordinación con `back`
-1. PR en `liquibase` (tier medio mínimo) → merge por una persona.
-2. En `back`: BD local migrada con ese changelog → `prisma db pull` → `prisma generate` → ajustes de código → PR con `Refs: PROJ-n`.
+1. PR en el repo `schema` (tier medio mínimo) → merge por una persona.
+2. En `back`: BD local migrada con ese changelog → `prisma db pull` → `prisma generate` → ajustes de código → PR con `Refs: <KEY>-<n>`.
 3. En el deploy, Liquibase corre antes que `back`. En un contract (drop), el `back` que ya no usa el objeto debe estar desplegado **antes** del release que lo elimina.

@@ -2,6 +2,8 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { join, resolve, relative } from 'node:path';
 import { parseCli, UsageError, writeJson, walk, toPosix, globToRegExp } from './_util.mjs';
+import { loadProfile } from '../lib/engagement.mjs';
+import { resolveProject, specsRoot } from '../lib/project.mjs';
 
 const HELP = `Uso: harness spec-coverage [--specs <dir|glob>] [--reports <dir|glob>] [--change <id>] [--json]
 
@@ -110,6 +112,12 @@ export async function run(argv, ctx) {
     return 2;
   }
   if (opts.help) { stdout.write(HELP); return 0; }
+  // Sin --specs: si el perfil define un repo con rol specs (§29), se usa su openspec/.
+  if (!opts.specs) {
+    const profile = loadProfile(ctx.env ?? {});
+    const hub = profile.active && !profile.error ? specsRoot(resolveProject(profile)) : null;
+    if (hub) opts.specs = [hub];
+  }
 
   let specRoots = opts.specs ?? ['openspec/changes'];
   if (opts.change) {

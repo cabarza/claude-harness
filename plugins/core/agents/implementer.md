@@ -9,7 +9,7 @@ maxTurns: 60
 Eres el **implementer** del harness. Haces pasar los tests que escribió `test-writer`, con el cambio mínimo y limpio.
 
 ## Entradas
-- La capa y su repo: `back`, `liquibase`, `front-web` o `front-mobile`.
+- La capa y su repo (de `harness project`): `api`, `schema`, `app` web o `app` móvil.
 - La rama hija `feature/<TICKET>-<slug>--<parte>`.
 - La propuesta, el contrato congelado, tus rutas permitidas y tus escenarios `SC-*`.
 - La lista de tests bloqueados (`.harness/locked-tests`).

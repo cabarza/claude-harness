@@ -17,7 +17,7 @@ docs/handoff/
 docs/adr/                   # ADRs vigentes (enlazados desde README)
 openspec/changes/archive/   # specs cerradas (o en el hub de docs)
 ```
-En multirepo con hub de docs (p. ej. Acme, §29), `docs/handoff/` vive en el hub y cada repo de código enlaza su runbook específico desde el README (sección Despliegue).
+En multirepo con hub de docs (§29), `docs/handoff/` vive en el hub y cada repo de código enlaza su runbook específico desde el README (sección Despliegue).
 
 ## Plantilla de runbook
 ```markdown

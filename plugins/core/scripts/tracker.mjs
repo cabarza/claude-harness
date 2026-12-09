@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { loadProfile, expandHome } from '../lib/engagement.mjs';
+import { resolveProject } from '../lib/project.mjs';
 
 const HELP = `Uso: harness tracker <acción> [args] [--json]
 
@@ -14,10 +15,11 @@ const HELP = `Uso: harness tracker <acción> [args] [--json]
   link <KEY> <url> [--title t]    Agrega un enlace remoto (p. ej. el PR)
 
 Configuración (perfil del engagement):
+  project:
+    key: <CLAVE>              # clave del proyecto en Jira, propia de cada proyecto
   tracker:
     type: jira
     url: https://<sitio>.atlassian.net
-    project: PROJ
 Credenciales: <config>/harness/secrets/jira.json {"email": "...", "token": "..."}
               (o JIRA_EMAIL y JIRA_API_TOKEN). <config> = $CLAUDE_CONFIG_DIR o ~/.claude
 `;
@@ -67,7 +69,7 @@ export function loadConfig(env) {
   if ((!email || !token) && existsSync(credFile)) {
     try { ({ email, token } = JSON.parse(readFileSync(credFile, 'utf8'))); } catch { /* se informa abajo */ }
   }
-  return { type: t.type ?? 'jira', url, project: t.project ?? null, email, token, credFile };
+  return { type: t.type ?? 'jira', url, project: resolveProject(profile).key, email, token, credFile };
 }
 
 export function jiraClient({ url, email, token }, fetchImpl = globalThis.fetch) {

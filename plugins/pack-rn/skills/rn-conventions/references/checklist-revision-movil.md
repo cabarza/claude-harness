@@ -1,6 +1,6 @@
 # Checklist de revisión del front Expo (móvil + web)
 
-La carga `/review` cuando el diff toca el repo `front`. Incluye ítems de rn-conventions y mobile-security-privacy; los de layout y accesibilidad están en responsive-ui y los de navegador en react-conventions.
+La carga `/review` cuando el diff toca el repo con rol `app`. Incluye ítems de rn-conventions y mobile-security-privacy; los de layout y accesibilidad están en responsive-ui y los de navegador en react-conventions.
 
 ## Estructura y datos
 - [ ] Rutas en `app/` sin lógica de negocio; la pantalla vive en `src/features/<feature>/`.

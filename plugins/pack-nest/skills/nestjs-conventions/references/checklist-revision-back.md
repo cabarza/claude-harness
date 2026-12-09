@@ -1,6 +1,6 @@
 # Checklist de revisión del back (NestJS + Prisma)
 
-La carga `/review` cuando el diff toca el repo `back`. Incluye los ítems de nestjs-conventions y nestjs-security.
+La carga `/review` cuando el diff toca el repo con rol `api`. Incluye los ítems de nestjs-conventions y nestjs-security.
 
 ## Contrato
 - [ ] `contracts/openapi.yaml` cambió en el mismo PR (o en uno anterior enlazado) con su change-id.

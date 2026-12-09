@@ -41,29 +41,29 @@ Lo que ya bloquean los hooks (leer `.env*`/llaves, leer o tocar secretos de CI, 
 Lectura protegida contra BOLA en NestJS + Prisma (el guard y los decoradores los define `nestjs-security`):
 
 ```ts
-@Controller('v1/savings-goals')
+@Controller('v1/budgets')
 @UseGuards(JwtAuthGuard, ScopesGuard)            // deny-by-default: sin token ⇒ 401
-export class SavingsGoalsController {
-  constructor(private readonly goals: SavingsGoalsService) {}
+export class BudgetsController {
+  constructor(private readonly budgets: BudgetsService) {}
 
   @Get(':id')
-  @RequireScopes('goals:read')                     // BFLA: función autorizada explícitamente
+  @RequireScopes('budgets:read')                     // BFLA: función autorizada explícitamente
   async get(
     @Param('id', new ParseUUIDPipe()) id: string,  // validación en la frontera ⇒ 400
     @CurrentUser() user: AuthUser,                 // sujeto tomado del token, nunca del body/query
-  ): Promise<SavingsGoalDto> {
-    const goal = await this.goals.findOwned(id, user.id);
-    if (!goal) throw new NotFoundException();      // ajeno o inexistente: misma respuesta (404)
-    return SavingsGoalDto.from(goal);              // DTO de salida: no expone columnas internas
+  ): Promise<BudgetDto> {
+    const budget = await this.budgets.findOwned(id, user.id);
+    if (!budget) throw new NotFoundException();      // ajeno o inexistente: misma respuesta (404)
+    return BudgetDto.from(budget);              // DTO de salida: no expone columnas internas
   }
 }
 
 // En el servicio: el filtro de propietario va EN la query, no después.
 findOwned(id: string, ownerId: string) {
-  return this.prisma.savingsGoal.findFirst({ where: { id, ownerId } });
+  return this.prisma.budget.findFirst({ where: { id, ownerId } });
 }
 ```
-Test asociado: el usuario B pide la meta del usuario A ⇒ 404 (`SC-<TICKET>-n`).
+Test asociado: el usuario B pide el presupuesto del usuario A ⇒ 404 (`SC-<TICKET>-n`).
 
 ## Checklist de revisión
 - [ ] Cada operación nueva tiene `security` y guard; las públicas están justificadas en la propuesta.

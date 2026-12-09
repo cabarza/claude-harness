@@ -32,7 +32,7 @@ git ls-files | grep -E '(^|/)CODEOWNERS$|^openspec/|^docs/adr|README\.md$' | hea
 
 Resumen a volcar en el PR (tabla): repo · stack · gestor · CI · linters · rama por defecto · protegidas · convención commits · tracker · contratos · migrador · CODEOWNERS.
 
-Contratos (§3): registro de APIs del cliente → `contracts/` en el productor → repo central en la org del cliente solo con ≥ 3 consumidores y aprobación. En Acme: `acme-back/contracts/openapi.yaml` (§29 P2).
+Contratos (§3): registro de APIs del cliente → `contracts/` en el productor → repo central en la org del cliente solo con ≥ 3 consumidores y aprobación. Con repos separados (§29): `<repo api>/contracts/openapi.yaml` (§29 P2).
 
 ## Precedencia y waivers
 | Nivel | Ejemplo | Puede |
@@ -67,7 +67,7 @@ Propósito en una línea. Specs en <hub>/openspec; contrato en <ruta>.
 - Toda integración por PR que mergea una persona.
 
 ## Reglas del repo
-- <2–5 reglas específicas del repo: p. ej. "el esquema lo cambia solo acme-liquibase">
+- <2–5 reglas específicas del repo: p. ej. "el esquema lo cambia solo <repo schema>">
 ```
 
 ## Scaffold `--greenfield`
@@ -81,4 +81,4 @@ Los crea una persona (deny para el agente), con el contenido propuesto en el PR:
 - `CODEOWNERS`, `.github/prod-approvers`, `.release-please-manifest.json`.
 - Configuración del repo (merge permitido, borrado de ramas), GitHub App de release, roles OIDC (`tofu apply`).
 
-Orden en Acme: `docs` → `liquibase` → `back` → `front` → `landing` (el esquema antes que el back, §29 P3).
+Orden en un proyecto con repos separados (§29): `specs` → `schema` → `api` → `app` → `site` (roles; los nombres reales salen de `harness project`) (el esquema antes que el back, §29 P3).

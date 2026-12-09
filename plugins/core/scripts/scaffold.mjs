@@ -4,6 +4,8 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { walk, toPosix } from './_util.mjs';
+import { loadProfile } from '../lib/engagement.mjs';
+import { resolveProject, repoForPath, reposByRole } from '../lib/project.mjs';
 
 const TEMPLATES = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates');
 export const TYPES = ['nest', 'expo', 'liquibase', 'astro', 'docs'];
@@ -17,10 +19,13 @@ export const DEFAULTS = {
 };
 const REQUIRED = ['PROJECT', 'REPO', 'DESCRIPTION', 'TICKET_KEY'];
 
-const HELP = `Uso: harness scaffold <${TYPES.join('|')}> --dest <dir> --var CLAVE=valor ... [--dry-run] [--json]
+const HELP = `Uso: harness scaffold [<${TYPES.join('|')}>] --dest <dir> [--var CLAVE=valor ...] [--dry-run] [--json]
 
 Copia templates/common + templates/<tipo> en <dir>, reemplazando @@CLAVE@@.
 Variables requeridas: ${REQUIRED.join(', ')}.
+Con un perfil activo (project en profile.yaml) se completan solas: PROJECT (project.name),
+TICKET_KEY (project.key), REPO y el tipo (repo cuyo path contiene <dir>: name y stack) y
+HUB_REPO (repo con rol specs). --var siempre gana.
 Opcionales (con valor por defecto): ${Object.keys(DEFAULTS).join(', ')}.
 Nunca sobrescribe: los archivos existentes se omiten, salvo package.json, que se fusiona
 (agrega scripts y devDependencies que falten, sin cambiar los existentes ni la versión).
@@ -69,10 +74,12 @@ export function plan(type, dest, vars) {
 }
 
 export async function run(argv, ctx) {
-  const [type, ...rest] = argv;
-  if (!type || type === '--help' || type === '-h') { ctx.stdout.write(HELP); return type ? 0 : 2; }
-  if (!TYPES.includes(type)) { ctx.stderr.write(`Tipo desconocido: ${type}. Válidos: ${TYPES.join(', ')}\n`); return 2; }
+  if (!argv.length || argv[0] === '--help' || argv[0] === '-h') { ctx.stdout.write(HELP); return argv.length ? 0 : 2; }
+  let type = argv[0].startsWith('-') ? null : argv[0];
+  const rest = type ? argv.slice(1) : argv;
+  if (type && !TYPES.includes(type)) { ctx.stderr.write(`Tipo desconocido: ${type}. Válidos: ${TYPES.join(', ')}\n`); return 2; }
   const vars = { ...DEFAULTS };
+  const explicit = new Set();
   let dest = null;
   for (let i = 0; i < rest.length; i++) {
     if (rest[i] === '--dest') dest = rest[++i];
@@ -81,9 +88,21 @@ export async function run(argv, ctx) {
       const eq = kv.indexOf('=');
       if (eq < 1) { ctx.stderr.write(`--var inválido: ${kv}\n`); return 2; }
       vars[kv.slice(0, eq)] = kv.slice(eq + 1);
+      explicit.add(kv.slice(0, eq));
     }
   }
   if (!dest) { ctx.stderr.write('Falta --dest.\n'); return 2; }
+  // Valores del proyecto (perfil): nunca se suponen nombres ni claves; --var tiene prioridad.
+  const profile = loadProfile(ctx.env ?? {});
+  if (profile.active && !profile.error) {
+    const project = resolveProject(profile);
+    const repo = repoForPath(project, resolve(ctx.cwd, dest));
+    const hub = reposByRole(project, 'specs')[0];
+    const fromProfile = { PROJECT: project.name, TICKET_KEY: project.key, REPO: repo?.name, HUB_REPO: hub?.name };
+    for (const [k, v] of Object.entries(fromProfile)) if (v && !explicit.has(k)) vars[k] = v;
+    if (!type && repo?.stack && TYPES.includes(repo.stack)) type = repo.stack;
+  }
+  if (!type) { ctx.stderr.write(`Indica el tipo (${TYPES.join(', ')}) o define stack del repo en el perfil.\n`); return 2; }
   const missing = REQUIRED.filter((k) => !vars[k]);
   if (missing.length) { ctx.stderr.write(`Faltan variables: ${missing.join(', ')}\n`); return 2; }
   const destAbs = resolve(ctx.cwd, dest);

@@ -75,7 +75,7 @@ Las skills se cargan solas cuando la tarea coincide con su descripción. No hace
 ## 5. Comandos
 | Comando | Uso |
 |---|---|
-| `/engagement-init [--greenfield] --tracker jira:PROJ\|trello:<board> --stack react,rn,nest,pg` | Prepara un cliente o proyecto nuevo |
+| `/engagement-init [--greenfield] --tracker jira:<KEY>\|trello:<board>` | Prepara un cliente o proyecto nuevo |
 | `/propose <TICKET>` | Lee el ticket y crea el triage, la propuesta, los escenarios `SC-*`, la rama padre y el plan de hijos |
 | `/apply [--parallel]` | Ejecuta las oleadas: contrato → tests en rojo → implementación |
 | `/verify [--e2e]` | Verificación local completa; `--e2e` levanta `compose.e2e.yaml` |
@@ -92,7 +92,7 @@ Las skills se cargan solas cuando la tarea coincide con su descripción. No hace
 | # | Persona | Agente |
 |---|---|---|
 | 1 | Crea el repo en GitHub (plan Free), el tablero de Jira/Trello y el token fine-grained del agente (§17 y §28 del acuerdo) | — |
-| 2 | — | `/engagement-init --greenfield --tracker jira:PROJ --stack react,rn,nest,pg` |
+| 2 | — | `/engagement-init --greenfield --tracker jira:<KEY>` |
 | 3 | — | Genera el scaffold y abre el **PR de footprint** (ver lista abajo) |
 | 4 | Revisa y mergea el PR de footprint | — |
 | 5 | Configura **a mano** el repo: merge solo por PR (disciplina), squash/merge commit, borrado automático de ramas, `.github/prod-approvers`. Sin rulesets (plan Free, §28) | Te entrega el checklist exacto; `guard-direct-push.yml` alerta de pushes directos |
@@ -165,10 +165,10 @@ develop ──► feature/PROJ-123-login-otp            (padre, efímera)
 
 **Fix urgente:**
 - Si `develop` es liberable, el fix es un Flujo B prioritario seguido del Flujo C.
-- Si no lo es, se crea `fix/PROJ-456-<slug>` desde `main` → PR a `main` (suite completa + DB-proof) → release patch → sync a `develop`.
+- Si no lo es, se crea `fix/<KEY>-<n>-<slug>` desde `main` → PR a `main` (suite completa + DB-proof) → release patch → sync a `develop`.
 
 ## 10. Flujo D: cliente con repos existentes (brownfield, FDE)
-1. `/engagement-init --tracker jira:PROJ`. Sin `--greenfield`: hace discovery y **adopta las convenciones del cliente**.
+1. `/engagement-init --tracker jira:<KEY>`. Sin `--greenfield`: hace discovery y **adopta las convenciones del cliente**.
 2. Revisa el perfil generado (`engagements/<cliente>/profile.yaml`, en tu repo privado) y el PR de footprint mínimo.
 3. Sigue el Flujo B. Si el cliente no usa git flow, el perfil lo indica y los nombres de rama se adaptan. Los guardrails de seguridad no se adaptan.
 4. Al cerrar: `/handoff`. Genera la documentación, la bitácora y el checklist de revocación del token y del acceso.
@@ -193,8 +193,8 @@ develop ──► feature/PROJ-123-login-otp            (padre, efímera)
 - [ ] README con las secciones estándar (`harness readme-check`).
 - [ ] Cada criterio de aceptación tiene su `SC-*` y su test en verde.
 
-## 13. Piloto Acme (PROJ) paso a paso
-Decisiones del piloto: §29 del acuerdo. `acme-docs` es el hub de specs, el contrato vive en `back` y el esquema en `liquibase`.
+## 13. Ejemplo: proyecto multirepo con hub de specs
+Decisiones de referencia: §29 del acuerdo. Los nombres de los repos y la clave del tracker **los defines tú en el perfil**: los de abajo (`acme-*`, `ACME`) son solo un ejemplo.
 
 **Una vez:**
 1. Instala el marketplace y los plugins:
@@ -206,26 +206,41 @@ Decisiones del piloto: §29 del acuerdo. `acme-docs` es el hub de specs, el cont
    claude plugin install pack-react@claude-harness
    claude plugin install pack-pg@claude-harness
    ```
-2. Configura el perfil `~/engagements/acme/profile.yaml`, con la sección `tracker` (`type: jira`, `url`, `project: PROJ`), y el alias `claude-acme`.
-3. Crea `~/.claude/harness/secrets/jira.json` con `{"email": "...", "token": "<API token de Atlassian>"}`. Lo creas tú; el agente no puede leerlo.
-4. Comprueba la conexión con Jira: `harness tracker get PROJ-1`.
+2. Crea el perfil `~/engagements/<cliente>/profile.yaml` con tu clave y tus repos:
+   ```yaml
+   client: acme
+   root: ~/work/acme
+   git:
+     remotes: [github.com/<owner>/*]
+   project:
+     name: Acme
+     key: ACME                     # la clave real de tu proyecto en Jira
+     repos:
+       - { name: acme-specs, role: specs,  stack: docs }
+       - { name: acme-api,   role: api,    stack: nest }
+       - { name: acme-db,    role: schema, stack: liquibase }
+       - { name: acme-app,   role: app,    stack: expo }
+   tracker:
+     type: jira
+     url: https://<sitio>.atlassian.net
+   ```
+   Crea también un alias, por ejemplo `alias claude-acme='HARNESS_PROFILE=~/engagements/acme/profile.yaml claude'`.
+3. Valida el perfil con `harness project check` y revisa cómo quedó con `harness project`.
+4. Crea `~/.claude/harness/secrets/jira.json` con `{"email": "...", "token": "<API token de Atlassian>"}`. Lo creas tú; el agente no puede leerlo.
+5. Comprueba la conexión con Jira: `harness tracker get <KEY>-1`.
 
-**Scaffold de cada repo** (tickets E02–E05 del backlog). Desde la sesión `claude-acme`, en una rama `feature/PROJ-<n>-harness-bootstrap`:
+**Scaffold de cada repo.** Desde la sesión con el perfil activo, en una rama `feature/<KEY>-<n>-harness-bootstrap`, ejecuta dentro de cada repo:
 
-| Repo | Comando |
-|---|---|
-| docs | `harness scaffold docs --dest . --var PROJECT=Acme --var REPO=acme-docs --var TICKET_KEY=PROJ --var DESCRIPTION="..."` |
-| liquibase | `harness scaffold liquibase …` |
-| back | `harness scaffold nest …` después de `nest new` |
-| front | `harness scaffold expo …` después de `create-expo-app` |
-| landing | `harness scaffold astro …` después de `create astro` |
+```bash
+harness scaffold --dest . --var DESCRIPTION="..."
+```
 
-El scaffold no pisa archivos existentes: solo fusiona `package.json`. Revisa el diff y abre el PR hacia `develop`.
+El tipo de plantilla, el nombre del repo, la clave y el hub se toman del perfil (`stack`, `name`, `project.key` y el repo con rol `specs`). Cualquier `--var` los sobrescribe. El scaffold no pisa archivos existentes: solo fusiona `package.json`. Revisa el diff y abre el PR hacia `develop`.
 
 **Cada feature:**
-1. `/propose PROJ-<n>`: crea la propuesta en `acme-docs` y las ramas padre en los repos afectados.
+1. `/propose <KEY>-<n>`: crea la propuesta en el repo `specs` y las ramas padre en los repos afectados.
 2. Apruebas la propuesta.
-3. `/apply PROJ-<n>`: corre las oleadas en orden `liquibase` → `back` → `front`. Cada hijo abre su PR al padre y tú los mergeas.
+3. `/apply <KEY>-<n>`: corre las oleadas en orden `schema` → `api` → `app`. Cada hijo abre su PR al padre y tú los mergeas.
 4. `/review`: abre el PR padre → `develop` y mueve el ticket a In Review.
 5. Lo mergeas.
-6. `/archive PROJ-<n>`: archiva la propuesta.
+6. `/archive <KEY>-<n>`: archiva la propuesta.

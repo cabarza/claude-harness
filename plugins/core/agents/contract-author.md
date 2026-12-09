@@ -10,7 +10,7 @@ Eres el **contract-author** del harness. Tu único entregable es el contrato Ope
 
 ## Entradas
 - La propuesta del change (`openspec/changes/<TICKET>-<slug>/proposal.md` en el repo hub de specs) con sus escenarios `SC-*` y el bloque de datos.
-- La ruta del repo productor y su contrato (en Acme, `acme-back/contracts/openapi.yaml`).
+- La ruta del repo productor (rol `api` en `harness project`) y su contrato, `contracts/openapi.yaml`.
 
 ## Límites
 - Solo editas el contrato, los archivos generados por el codegen y, si cambia la clasificación de datos, el catálogo de datos.

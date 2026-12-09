@@ -17,9 +17,9 @@ El contrato se escribe y se revisa **antes** que el código, y es la única fuen
 - Detalle de guards, DTOs y pipes de NestJS: `nestjs-conventions` / `nestjs-security`.
 
 ## Reglas
-1. **Ubicación.** En Acme la fuente es `acme-back/contracts/openapi.yaml` (§29 P2). La CI lo publica como artefacto versionado; front genera su cliente desde ese artefacto, **nunca** desde una copia editada a mano. El contrato se edita en serie, nunca en paralelo (§21).
+1. **Ubicación.** Con repos separados (§29), la fuente es `<repo api>/contracts/openapi.yaml` (§29 P2). La CI lo publica como artefacto versionado; front genera su cliente desde ese artefacto, **nunca** desde una copia editada a mano. El contrato se edita en serie, nunca en paralelo (§21).
 2. **`openapi: 3.1.x`**, schemas en `components/schemas`, `$ref` en vez de copiar. Gate: Spectral (`spectral:oas` + reglas PII del harness).
-3. **`operationId` estable** en camelCase verbo+recurso (`listSavingsGoals`). Renombrarlo es breaking para el cliente generado. Los tests se etiquetan con su operationId (§7).
+3. **`operationId` estable** en camelCase verbo+recurso (`listBudgets`). Renombrarlo es breaking para el cliente generado. Los tests se etiquetan con su operationId (§7).
 4. **`x-change-id: <TICKET>-<slug>`** en toda operación nueva o modificada (trazabilidad §7).
 5. **`security` explícito por operación.** Prohibido `security: []` salvo endpoints públicos justificados en la propuesta. Gate: `harness triage` sube a **alto** ante `security: []` o scopes modificados; Spectral marca personal/sensible sin `security`.
 6. **`x-data-classification`** (`public | internal | personal | sensitive`) en **cada propiedad** de cada schema y en cada parámetro (en el objeto parameter). Gate: Spectral (warning en el piloto, error en fase 2, §5). Añadir `personal`/`sensitive` sube a tier alto (`harness triage`).
@@ -35,25 +35,25 @@ El contrato se escribe y se revisa **antes** que el código, y es la única fuen
 openapi: 3.1.0
 info: { title: Acme API, version: 1.4.0 }
 paths:
-  /v1/savings-goals:
+  /v1/budgets:
     get:
-      operationId: listSavingsGoals          # estable: el cliente generado depende de él
-      x-change-id: PROJ-12-meta-ahorro        # trazabilidad al change
-      security: [{ bearer: [goals:read] }]   # por operación, nunca heredado implícito
+      operationId: listBudgets          # estable: el cliente generado depende de él
+      x-change-id: PROJ-12-presupuesto-mensual        # trazabilidad al change
+      security: [{ bearer: [budgets:read] }]   # por operación, nunca heredado implícito
       parameters:
         # en parámetros la clasificación va en el objeto parameter (regla Spectral harness-no-pii-in-params)
         - { name: cursor, in: query, x-data-classification: internal, schema: { type: string, maxLength: 200 } }
         - { name: limit, in: query, x-data-classification: public, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
       responses:
         '200':
-          description: Página de metas del titular
+          description: Página de presupuestos del titular
           content:
             application/json:
               schema:
                 type: object
                 required: [items]
                 properties:
-                  items: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/SavingsGoal' }, x-data-classification: personal }
+                  items: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/Budget' }, x-data-classification: personal }
                   nextCursor: { type: [string, 'null'], x-data-classification: internal }
         '401': { $ref: '#/components/responses/Problem' }
         '429': { $ref: '#/components/responses/Problem' }
@@ -65,7 +65,7 @@ components:
       description: Error RFC 9457
       content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
   schemas:
-    SavingsGoal:
+    Budget:
       type: object
       additionalProperties: false
       required: [id, month, amount]

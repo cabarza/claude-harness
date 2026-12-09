@@ -66,14 +66,14 @@ export class JwtAuthGuard implements CanActivate { // registrado como APP_GUARD 
 }
 
 @Injectable()
-export class GoalsService {
+export class BudgetsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async findOne(userId: string, goalId: string) {
+  async findOne(userId: string, budgetId: string) {
     // Ownership en la consulta: un recurso ajeno es indistinguible de uno inexistente.
-    const goal = await this.prisma.savingsGoal.findFirst({ where: { id: goalId, ownerId: userId } });
-    if (!goal) throw new NotFoundException();
-    return goal;
+    const budget = await this.prisma.budget.findFirst({ where: { id: budgetId, ownerId: userId } });
+    if (!budget) throw new NotFoundException();
+    return budget;
   }
 }
 ```

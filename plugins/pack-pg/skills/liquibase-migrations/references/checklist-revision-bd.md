@@ -30,6 +30,6 @@ La usan `/review` y el subagente `db-migration-reviewer` cuando el diff toca un 
 ## Pipeline y multirepo
 - [ ] squawk sobre `update-sql` sin hallazgos abiertos (o ignorados con justificación).
 - [ ] El changelog nuevo está incluido en el maestro correcto (prod o `changelog-e2e.xml`).
-- [ ] Labels con el ticket (`PROJ-n`) para poder filtrar.
+- [ ] Labels con el ticket (`<KEY>-<n>`) para poder filtrar.
 - [ ] Existe (o está planificado y enlazado) el PR de `back` que hace `prisma db pull` después del merge.
 - [ ] Nada en el PR ejecuta Liquibase contra un ambiente remoto; eso lo hace el deploy.

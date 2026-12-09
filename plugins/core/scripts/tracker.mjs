@@ -10,7 +10,7 @@ import { resolveProject } from '../lib/project.mjs';
 const HELP = `Uso: harness tracker <acción> [args] [--json]
 
   get <KEY>                       Resumen, estado, tipo, labels, padre y descripción (PII redactada)
-  transition <KEY> "<estado>"     Mueve el ticket (p. ej. "In Progress", "In Review", "Done")
+  transition <KEY> "<estado>"     Mueve el ticket al estado con ese nombre en el tablero (p. ej. "In Progress" o "En curso"); si no existe, lista los disponibles
   comment <KEY> "<texto>"         Agrega un comentario
   link <KEY> <url> [--title t]    Agrega un enlace remoto (p. ej. el PR)
 

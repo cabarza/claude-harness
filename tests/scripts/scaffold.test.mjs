@@ -83,6 +83,16 @@ describe('harness scaffold', () => {
     assert.equal(check.status, 0, check.stdout + check.stderr);
   });
 
+  test('nest/expo/astro: el scaffold sin app no rompe verify y el contrato no arrastra faker', async () => {
+    const tpl = join(import.meta.dirname, '..', '..', 'plugins', 'core', 'templates');
+    for (const t of ['nest', 'expo']) {
+      const task = readFileSync(join(tpl, t, 'Taskfile.yml'), 'utf8');
+      assert.doesNotMatch(task, /^\s*-\s*'?pnpm (lint|test|build)\b/m, `${t}: scripts de la app con --if-present`);
+      assert.match(task, /if \[ -f tsconfig\.json \]/, `${t}: typecheck con guarda`);
+    }
+    assert.doesNotMatch(readFileSync(join(tpl, 'nest', 'package.json'), 'utf8'), /"@redocly\/cli": "\^1\./, '@redocly/cli 1.x arrastra @faker-js/faker vulnerable');
+  });
+
   test('pr-title no valida la promoción develop → main', () => {
     const wf = readFileSync(join(import.meta.dirname, '..', '..', 'plugins', 'core', 'templates', 'common', '.github', 'workflows', 'pr-title.yml'), 'utf8');
     assert.match(wf, /github\.head_ref == 'develop' && github\.base_ref == 'main'/);

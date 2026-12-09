@@ -11,7 +11,7 @@ const TEMPLATES = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates
 export const TYPES = ['nest', 'expo', 'liquibase', 'astro', 'docs'];
 export const DEFAULTS = {
   NODE_VERSION: '24',
-  PNPM_VERSION: '10',
+  PNPM_VERSION: '10.34.9', // exacta: corepack rechaza "pnpm@10"
   LICENSE: 'Propietaria. Todos los derechos reservados.',
   HUB_REPO: 'el repo de documentación',
   LIQUIBASE_BASE: 'docker.io/liquibase/liquibase:5.0',

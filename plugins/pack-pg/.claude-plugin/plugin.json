@@ -1,6 +1,6 @@
 {
   "name": "pack-pg",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Skills PostgreSQL/Liquibase: migraciones y pipeline",
   "license": "MIT",
   "author": {

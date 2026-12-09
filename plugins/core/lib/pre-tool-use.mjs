@@ -43,7 +43,7 @@ export function decide(input, env = process.env) {
 
   // 3. Aislamiento por engagement (§10).
   const p = targetPath(tool, toolInput);
-  if (p && profile.active && !pathAllowed(isAbsolute(p) ? p : resolve(cwd, p), profile, env)) {
+  if (p && profile.active && !pathAllowed(isAbsolute(p) ? p : resolve(cwd, p), profile, env, cwd)) {
     return { decision: 'deny', reasons: [`Ruta fuera del engagement activo (${profile.root}): ${p}`] };
   }
 

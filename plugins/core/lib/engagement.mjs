@@ -69,11 +69,25 @@ export function remotesAllowed(urls, patterns) {
   return { ok: offending.length === 0, offending };
 }
 
-/** Rutas permitidas: raíz del engagement, plugin del harness, scratch de Claude (tmp/claude-*), config dir del cliente y allow_paths. */
-export function pathAllowed(target, profile, env = process.env) {
+/** Nombre de carpeta que Claude Code usa en <config>/projects/ para una ruta: todo lo no alfanumérico pasa a '-'. */
+export function projectSlug(p) {
+  return resolve(String(p)).replace(/[^a-zA-Z0-9]/g, '-');
+}
+
+/**
+ * Rutas permitidas: raíz del engagement, plugin del harness, scratch de Claude (tmp/claude-*), config dir del cliente,
+ * allow_paths y la memoria de Claude Code de la raíz o del cwd de la sesión (si está dentro de la raíz).
+ * La memoria de otras carpetas (otro cliente) sigue bloqueada.
+ */
+export function pathAllowed(target, profile, env = process.env, cwd = process.cwd()) {
   if (!profile?.active || !profile.root) return true;
   const abs = resolve(expandHome(String(target)));
   const allowed = [profile.root, ...profile.allowPaths];
+  const configDir = resolve(expandHome(env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')));
+  const inRoot = (x) => x === profile.root || x.startsWith(profile.root + sep);
+  for (const dir of [profile.root, ...(cwd && inRoot(resolve(cwd)) ? [resolve(cwd)] : [])]) {
+    allowed.push(join(configDir, 'projects', projectSlug(dir), 'memory'));
+  }
   const tmpScratch = [tmpdir(), '/tmp'].map((t) => resolve(t));
   if (tmpScratch.some((t) => abs.startsWith(t + sep) && /^claude-/.test(abs.slice(t.length + 1)))) return true;
   if (env.CLAUDE_PLUGIN_ROOT) allowed.push(resolve(env.CLAUDE_PLUGIN_ROOT));

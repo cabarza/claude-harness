@@ -9,7 +9,7 @@ Cruza los escenarios SC-* de las specs con los reportes JUnit XML (Jest, Vitest,
   --specs <dir|glob>    specs a leer (*.md, excluye archive/; default: openspec/changes). Repetible.
   --reports <dir|glob>  reportes JUnit (*.xml). Repetible. Default: **/junit*.xml, **/*-junit.xml,
                         test-results/**/*.xml, reports/**/*.xml (sin node_modules)
-  --change <id>         limita a openspec/changes/<id>
+  --change <id>         limita a <specs>/changes/<id> (o openspec/changes/<id> local)
   --json                salida JSON
 Exit 1 si algún escenario no tiene test o solo tiene tests fallidos/omitidos.
 `;
@@ -113,11 +113,15 @@ export async function run(argv, ctx) {
 
   let specRoots = opts.specs ?? ['openspec/changes'];
   if (opts.change) {
-    specRoots = [join('openspec/changes', opts.change)];
-    if (!existsSync(resolve(cwd, specRoots[0]))) {
-      stderr.write(`spec-coverage: no existe ${specRoots[0]}\n`);
+    // --change se resuelve dentro de cada raíz de --specs (repo hub, §29 P1) o en openspec/changes local.
+    const bases = opts.specs ?? ['openspec'];
+    const candidates = bases.flatMap((b) => [join(b, 'changes', opts.change), join(b, opts.change), join(b, 'openspec', 'changes', opts.change)]);
+    const found = candidates.find((c) => existsSync(resolve(cwd, c)));
+    if (!found) {
+      stderr.write(`spec-coverage: no se encontró el change ${opts.change} en ${bases.join(', ')}\n`);
       return 2;
     }
+    specRoots = [found];
   }
   const specFiles = findSpecs(cwd, specRoots);
   const scenarios = [...new Set(specFiles.flatMap((f) => extractScenarios(readFileSync(f, 'utf8'))))].sort();

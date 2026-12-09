@@ -1,0 +1,32 @@
+# Comenta en Jira cuando se mergea un PR que referencia un ticket. Requiere los secretos
+# JIRA_BASE_URL, JIRA_EMAIL y JIRA_API_TOKEN (los configura una persona). Sin ellos no hace nada.
+name: tracker-sync
+on:
+  pull_request:
+    types: [closed]
+    branches: [develop, main]
+permissions:
+  contents: read
+jobs:
+  comment:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    env:
+      JIRA_BASE_URL: ${{ secrets.JIRA_BASE_URL }}
+      JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+      JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+      PR_TITLE: ${{ github.event.pull_request.title }}
+      PR_BODY: ${{ github.event.pull_request.body }}
+      PR_URL: ${{ github.event.pull_request.html_url }}
+      BASE: ${{ github.event.pull_request.base.ref }}
+    steps:
+      - name: Comentar en los tickets referenciados
+        if: env.JIRA_API_TOKEN != ''
+        run: |
+          keys=$(printf '%s\n%s' "$PR_TITLE" "$PR_BODY" | grep -oE '\b@@TICKET_KEY@@-[0-9]+\b' | sort -u)
+          for key in $keys; do
+            body=$(jq -n --arg t "PR mergeado en $BASE: $PR_URL" '{body:{type:"doc",version:1,content:[{type:"paragraph",content:[{type:"text",text:$t}]}]}}')
+            curl -fsS -u "$JIRA_EMAIL:$JIRA_API_TOKEN" -H 'Content-Type: application/json' \
+              -X POST "$JIRA_BASE_URL/rest/api/3/issue/$key/comment" -d "$body" > /dev/null
+            echo "Comentado $key"
+          done

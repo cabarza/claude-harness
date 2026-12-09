@@ -1,0 +1,18 @@
+# Desarrollo local (Podman o Docker). El esquema lo aplica la imagen del repo de liquibase (§29 P3).
+services:
+  db:
+    image: docker.io/library/postgres:17-alpine
+    environment:
+      POSTGRES_DB: app
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app-local-only
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app"]
+      interval: 2s
+      retries: 30
+  migrate:
+    image: @@LIQUIBASE_IMAGE@@
+    depends_on:
+      db: { condition: service_healthy }
+    command: ["--url=jdbc:postgresql://db:5432/app", "--username=app", "--password=app-local-only", "update"]

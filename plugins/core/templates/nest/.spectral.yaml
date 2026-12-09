@@ -1,0 +1,28 @@
+# Reglas del harness (§5). Durante el piloto son warnings; pasan a error en la fase 2.
+extends: ["spectral:oas"]
+rules:
+  harness-property-classified:
+    description: Toda propiedad lleva x-data-classification
+    severity: warn
+    given: "$..properties[*]"
+    then:
+      field: x-data-classification
+      function: truthy
+  harness-classification-values:
+    severity: error
+    given: "$..properties[*].x-data-classification"
+    then:
+      function: enumeration
+      functionOptions: { values: [public, internal, personal, sensitive] }
+  harness-no-pii-in-params:
+    description: Nada personal o sensible en query ni path
+    severity: warn
+    given: "$..parameters[?(@.in == 'query' || @.in == 'path')]"
+    then:
+      field: x-data-classification
+      function: pattern
+      functionOptions: { notMatch: "^(personal|sensitive)$" }
+  harness-operation-id:
+    severity: error
+    given: "$.paths[*][get,put,post,delete,patch]"
+    then: { field: operationId, function: truthy }

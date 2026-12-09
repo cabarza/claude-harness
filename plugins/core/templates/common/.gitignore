@@ -1,0 +1,14 @@
+node_modules/
+dist/
+build/
+coverage/
+reports/
+.turbo/
+*.log
+.DS_Store
+# Secretos: nunca en git. Solo la plantilla .env.example se versiona.
+.env
+.env.*
+!.env.example
+# Bitácora local del harness
+.harness/audit/

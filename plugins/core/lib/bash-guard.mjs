@@ -131,10 +131,14 @@ function ghRule({ argv }) {
   }
   if (group === 'api') {
     const joined = all.join(' ');
-    if (/\/merges?\b|\/pulls\/\d+\/merge|\/releases|\/git\/refs\/tags|actions\/(secrets|variables)|\/dispatches|\/rerun|environments/.test(joined)) {
-      return deny('`gh api` hacia endpoints de merge, releases, tags, secretos o dispatch está prohibido.');
-    }
     const method = all.find((a, i) => (all[i - 1] === '-X' || all[i - 1] === '--method')) ?? (all.some((a) => /^(-f|-F|--field|--raw-field|--input)$/.test(a)) ? 'POST' : 'GET');
+    // Secretos y variables: ni siquiera lectura. Merge/releases/tags/dispatch/rerun/environments: solo lectura (GET).
+    if (/actions\/(secrets|variables)|\/environments\/[^/\s]+\/(secrets|variables)/.test(joined)) {
+      return deny('`gh api` hacia secretos o variables de GitHub está prohibido.');
+    }
+    if (method.toUpperCase() !== 'GET' && /\/merges?\b|\/pulls\/\d+\/merge|\/releases|\/git\/refs|\/git\/tags|\/dispatches|\/rerun|\/cancel|environments|\/rulesets|\/protection/.test(joined)) {
+      return deny('`gh api` que modifica merges, releases, tags, refs, dispatch o environments está prohibido.');
+    }
     if (method.toUpperCase() !== 'GET') return ask(`\`gh api\` con método ${method.toUpperCase()} modifica estado en GitHub.`);
   }
   return null;
@@ -200,6 +204,14 @@ function infraRule({ argv, env }) {
 
 // ---------- base de datos ----------
 function dbRule({ argv, env }) {
+  // Prisma solo introspecta: el esquema lo gestiona Liquibase (§29 P3).
+  const pi = argv.findIndex((a) => /(^|\/)prisma$/.test(a));
+  if (pi !== -1) {
+    const [p1, p2] = argv.slice(pi + 1).filter((a) => !a.startsWith('-'));
+    if (p1 === 'migrate' || (p1 === 'db' && ['push', 'execute', 'seed'].includes(p2))) {
+      return deny('El esquema lo gestiona Liquibase: Prisma solo usa `prisma db pull` y `prisma generate` (§29 P3).');
+    }
+  }
   const idx = argv.findIndex((a) => /(^|\/)liquibase(\.sh|\.bat)?$/.test(a) || /^liquibase\/liquibase(:|@|$)/.test(a));
   if (idx !== -1) {
     const rest = argv.slice(idx + 1);

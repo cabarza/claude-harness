@@ -1,0 +1,26 @@
+version: '3'
+
+tasks:
+  dev:
+    cmds:
+      - pnpm astro dev
+  lint:
+    cmds:
+      - pnpm exec astro check
+  test:
+    cmds:
+      - pnpm test --if-present
+  build:
+    cmds:
+      - pnpm astro build
+  verify:
+    cmds:
+      - task: lint
+      - task: test
+      - task: build
+  verify:changed:
+    cmds:
+      - task: verify
+  ci:
+    cmds:
+      - task: verify

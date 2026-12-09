@@ -228,6 +228,23 @@ Decisiones de referencia: §29 del acuerdo. Los nombres de los repos y la clave 
 3. Valida el perfil con `harness project check` y revisa cómo quedó con `harness project`.
 4. Crea `~/.claude/harness/secrets/jira.json` con `{"email": "...", "token": "<API token de Atlassian>"}`. Lo creas tú; el agente no puede leerlo.
 5. Comprueba la conexión con Jira: `harness tracker get <KEY>-1`.
+6. Crea la GitHub App de release (§29 P8). release-please (y, cuando exista, el PR de promoción) usa su token de corta duración, para que el tag `v*` dispare el despliegue a staging. La creas tú: el agente no maneja secretos.
+   1. Ve a **Settings → Developer settings → GitHub Apps → New GitHub App**, en tu cuenta o en la de la organización dueña de los repos. No uses *OAuth Apps*: esas no tienen llave privada.
+   2. **Nombre:** debe ser único en todo GitHub y no puede coincidir con un usuario u organización existente ("name is reserved for the account @…"). Usa un prefijo propio, por ejemplo `<owner>-release-bot` (hasta 34 caracteres). El nombre solo se ve en los commits como `<slug>[bot]`; los workflows usan el Client ID.
+   3. **Homepage URL:** la URL del repo hub o la de tu cuenta.
+   4. **Webhook:** desmarca *Active*.
+   5. **Repository permissions:** *Contents* → Read and write y *Pull requests* → Read and write. Nada más.
+   6. **Where can this GitHub App be installed:** *Only on this account*. Pulsa **Create GitHub App**.
+   7. En la página de la app, anota el **Client ID** (sección *About*, empieza con `Iv`). Es lo que usa el workflow; el App ID ya no hace falta.
+   8. Genera la llave privada: en la barra lateral izquierda, **Credentials → Key pairs → New key**. Se descarga un `.pem`. GitHub solo guarda la parte pública: si lo pierdes, generas otra llave y borras la anterior.
+   9. Instala la app: **Install App** en la barra lateral → tu cuenta → *Only select repositories* → los repos de `project.repos`.
+   10. Guarda la llave como secreto y el Client ID como variable en cada repo, desde tu terminal (no dentro de la sesión del agente, para que la llave no quede en la conversación):
+       ```bash
+       gh variable set RELEASE_APP_CLIENT_ID --repo <owner>/<repo> --body "<Client ID>"
+       gh secret set RELEASE_APP_PRIVATE_KEY --repo <owner>/<repo> < ~/Descargas/<archivo>.pem
+       ```
+       En una organización, una sola vez con `--org <org> --repos <repo1>,<repo2>` en lugar de `--repo`. El workflow `release-please.yml` de la plantilla ya los usa.
+   11. Borra el `.pem` de Descargas o muévelo a tu gestor de contraseñas. Nunca lo dejes dentro de un repo.
 
 **Scaffold de cada repo.** Desde la sesión con el perfil activo, en una rama `feature/<KEY>-<n>-harness-bootstrap`, ejecuta dentro de cada repo:
 

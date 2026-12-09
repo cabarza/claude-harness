@@ -2,15 +2,25 @@ name: release-please
 on:
   push:
     branches: [main]
+# El GITHUB_TOKEN solo lee: escribe el token de la GitHub App de release (§29 P8).
+# Un tag creado con GITHUB_TOKEN no dispara otros workflows; con el de la App, el tag v* dispara cd-staging.
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 jobs:
   release-please:
     runs-on: ubuntu-latest
     steps:
+      # Token de corta duración, limitado a este repo y a los permisos que release-please necesita.
+      - id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
       # Abre o actualiza el PR de release; al mergearlo (lo hace una persona) crea el tag v* y el release.
       - uses: googleapis/release-please-action@21a2b05a5faf3c5fea4996318c611f7d506ce848 # v5.0.1
         with:
+          token: ${{ steps.app-token.outputs.token }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json

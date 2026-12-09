@@ -19,6 +19,7 @@ try {
     lines.push(`[harness] Engagement: ${profile.client ?? 'sin nombre'}${profile.regulated ? ' (REGULADO)' : ''}. Raíz: ${profile.root ?? 'sin definir'}.`);
     if (!check.ok) lines.push(`[harness] ALERTA: remotes ajenos al cliente (${check.offending.join(', ')}). Las herramientas se bloquearán en este repo.`);
   }
+  lines.push('[harness] CLI `harness` en el PATH (bin del plugin core): úsalo directo (`harness scaffold|project|triage|tracker|branch-check …`), no desde la copia del marketplace. Bootstrap de un repo: skill `engagement-bootstrap` (/engagement-init).');
   lines.push(`[harness] Rama actual: ${branch || 'n/a'}. Ramas protegidas: ${profile.protectedBranches.join(', ')}. Toda integración entre ramas es por PR aprobado por una persona; el agente nunca hace merge ni push a ramas protegidas.`);
 } catch (err) {
   lines.push(`[harness] Error al cargar el contexto: ${err.message}`);

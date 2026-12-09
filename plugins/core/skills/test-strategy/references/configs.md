@@ -115,22 +115,16 @@ export const userFactory = {
 
 Usa dominios reservados (`example.test`, `example.com`) y números de prueba; nunca datos reales.
 
-## 6. Seeds de E2E: `changelog-e2e.xml`
+## 6. Seeds de E2E: `changelog/seeds/e2e/*.sql`
 
-```xml
-<!-- <repo schema>/changelog/changelog-e2e.xml: raíz de E2E que incluye al maestro; el maestro de prod NO la incluye (§19) -->
-<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
-    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
-  <include file="db.changelog-master.yaml" relativeToChangelogFile="true"/>
-  <changeSet id="e2e-seed-001-plans" author="harness" context="e2e">
-    <insert tableName="plan">
-      <column name="code" value="BASIC"/>
-    </insert>
-    <rollback><delete tableName="plan"><where>code = 'BASIC'</where></delete></rollback>
-  </changeSet>
-</databaseChangeLog>
+```sql
+--liquibase formatted sql
+-- <repo schema>/changelog/seeds/e2e/0001-plans.sql: lo incluye db.changelog-e2e.yaml; el maestro de prod NO (§19)
+
+--changeset harness:PROJ-7-01-seed-plan-basic labels:PROJ-7 context:e2e
+INSERT INTO plan (code) VALUES ('BASIC');
+--rollback DELETE FROM plan WHERE code = 'BASIC';
 ```
 
 - Los seeds son catálogos y cuentas de prueba sintéticas; los datos de cada escenario los crea el propio test vía API.
-- La CI falla si encuentra un `insert` sin context y `task db:update` exige `--contexts` (§19).
+- La CI (`check:sql`) falla si encuentra un `INSERT` sin context o un seed sin `context:e2e` y `task db:update` exige `--contexts` (§19).

@@ -21,5 +21,5 @@ Prepara el change del ticket `$ARGUMENTS`. Usa la skill `change-proposal`. Si el
    - **Tier alto:** agrega el threat model con la skill `threat-model` y detente hasta que una persona lo valide.
    - Un cambio en el repo `schema` es tier medio como mínimo, y su PR va antes que el del repo `api` (§29 P3).
 5. **Commit.** En el hub, commitea `docs(spec): propuesta <TICKET>` con `Refs: <TICKET>` y haz push de la rama.
-6. **Tracker.** Ejecuta `harness tracker transition <TICKET> "In Progress"` y `harness tracker comment <TICKET> "Propuesta: <ruta>"`.
+6. **Tracker.** Ejecuta `harness tracker transition <TICKET> "<estado en curso>"` (el nombre depende del tablero, p. ej. "In Progress" o "En curso"; si no existe, el error lista los disponibles) y `harness tracker comment <TICKET> "Propuesta: <ruta>"`.
 7. **Resumen para la persona,** en 10 líneas o menos: escenarios, tier, hijos y qué necesita aprobar antes de `/apply`.

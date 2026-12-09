@@ -2,27 +2,32 @@ version: '3'
 
 vars:
   BASE: '{{.BASE | default "origin/develop"}}'
+  # Motor de contenedores: $CTR si está definido; si no, podman si está instalado; si no, docker.
+  CTR:
+    sh: echo "${CTR:-$(command -v podman >/dev/null 2>&1 && echo podman || echo docker)}"
 
 tasks:
+  # --if-present / guardas: el scaffold puede ir antes que la app (nest new, create-expo-app, create astro); sin el script
+  # o sin tsconfig la tarea se omite en vez de fallar. Una vez que existe la app, corre de verdad.
   dev:
     desc: Servicios locales (Postgres migrado con la imagen de liquibase) y API en modo watch
     cmds:
-      - podman compose up -d db migrate
+      - '{{.CTR}} compose up -d db migrate'
       - pnpm start:dev
   lint:
     cmds:
-      - pnpm lint
+      - pnpm run --if-present lint
       - task: contract:lint
   typecheck:
     cmds:
-      - pnpm exec tsc --noEmit
+      - 'if [ -f tsconfig.json ]; then pnpm exec tsc --noEmit; else echo "sin tsconfig.json: typecheck omitido hasta que exista la app"; fi'
   test:
     cmds:
-      - pnpm test -- --ci
+      - pnpm run --if-present test -- --ci
   test:int:
     desc: Integración con Testcontainers (Postgres real)
     cmds:
-      - 'pnpm test:int -- --ci'
+      - 'pnpm run --if-present test:int -- --ci'
   contract:lint:
     cmds:
       - 'pnpm contract:lint'
@@ -31,7 +36,7 @@ tasks:
     desc: Breaking changes del contrato contra la base (oasdiff)
     cmds:
       - git show {{.BASE}}:contracts/openapi.yaml > /tmp/openapi-base.yaml
-      - podman run --rm -v /tmp:/base:Z -v $PWD/contracts:/head:Z docker.io/tufin/oasdiff:v1.42.0 breaking /base/openapi-base.yaml /head/openapi.yaml --fail-on ERR
+      - '{{.CTR}} run --rm -v /tmp:/base:Z -v $PWD/contracts:/head:Z docker.io/tufin/oasdiff:v1.42.0 breaking /base/openapi-base.yaml /head/openapi.yaml --fail-on ERR'
   contract:gen:
     desc: Regenera tipos y Prisma desde las fuentes (contrato e introspección)
     cmds:
@@ -46,24 +51,24 @@ tasks:
     cmds:
       - task: lint
       - task: typecheck
-      - 'pnpm test -- --ci --changedSince={{.BASE}}'
+      - 'pnpm run --if-present test -- --ci --changedSince={{.BASE}}'
       - task: integrity
   e2e:
     desc: API real + Postgres efímero migrado + tests E2E de API
     cmds:
-      - podman compose -f compose.e2e.yaml up -d --wait
-      - defer: podman compose -f compose.e2e.yaml down -v
-      - pnpm test:e2e -- --ci
+      - '{{.CTR}} compose -f compose.e2e.yaml up -d --wait'
+      - defer: '{{.CTR}} compose -f compose.e2e.yaml down -v'
+      - pnpm run --if-present test:e2e -- --ci
   integrity:
     desc: Integridad de tests (harness). Si el harness no está instalado se omite; en CI lo exige el workflow.
     cmds:
       - 'if command -v harness >/dev/null 2>&1; then harness test-integrity --base {{.BASE}}; else echo "harness no instalado: se omite test-integrity"; fi'
   build:
     cmds:
-      - pnpm build
+      - pnpm run --if-present build
   image:
     cmds:
-      - 'podman build -t @@REPO@@:local .'
+      - '{{.CTR}} build -t @@REPO@@:local .'
   ci:
     desc: Lo que corre la CI en cada push/PR
     cmds:

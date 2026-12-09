@@ -107,7 +107,8 @@ export function classify({ files = [], diff = {} } = {}) {
 
     // Bajo: docs, tests, estilos. No se analiza su contenido.
     if (isDoc(path)) { add('docs', 'bajo', path, 'documentación'); continue; }
-    if (isTest(path)) { add('tests', 'bajo', path, 'pruebas'); continue; }
+    // Los seeds de E2E de Liquibase (changelog/seeds/e2e/) son changelogs, no tests.
+    if (isTest(path) && !isChangelog(path)) { add('tests', 'bajo', path, 'pruebas'); continue; }
     if (isStyle(path)) { add('estilos', 'bajo', path, 'estilos'); continue; }
     if (isLockfile(path)) { add('lockfile', 'bajo', path, 'lockfile (se evalúa el manifiesto)'); continue; }
 
@@ -137,6 +138,15 @@ export function classify({ files = [], diff = {} } = {}) {
         if (/\.(xml|ya?ml)$/i.test(path) && destructive.length && !/rollback/i.test(addedText)) {
           add('liquibase-sin-rollback', 'alto', path, 'changeSet destructivo sin rollback');
         }
+      }
+      // SQL formateado (convención del harness: changelog/changes|seeds/**/*.sql). Liquibase no infiere el rollback de SQL.
+      if (/\.sql$/i.test(path) && /(^|\/)changelog\/(changes|seeds)\//.test(path)) {
+        const first = added.find((l) => l.trim() !== '')?.trim();
+        if (status === 'A' && first !== '--liquibase formatted sql') {
+          add('liquibase-sql-sin-formato', 'alto', path, 'archivo .sql sin "--liquibase formatted sql": Liquibase lo aplica como un único changeset sin rollback');
+        }
+        const sets = addedText.split(/^\s*--changeset\b/m).slice(1);
+        if (sets.some((b) => !/^\s*--rollback\s+\S/m.test(b))) add('liquibase-sin-rollback', 'alto', path, 'changeset SQL sin --rollback');
       }
       if (/\baddColumn\b/.test(addedText) && /nullable["']?\s*[:=]\s*["']?false/i.test(addedText) && !/defaultValue/i.test(addedText)) {
         add('liquibase-not-null', 'alto', path, 'addColumn NOT NULL sin defaultValue');

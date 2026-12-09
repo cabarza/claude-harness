@@ -1,12 +1,14 @@
 version: '3'
 
 tasks:
+  # --if-present / guardas: el scaffold puede ir antes que la app (nest new, create-expo-app, create astro); sin el script
+  # o sin tsconfig la tarea se omite en vez de fallar. Una vez que existe la app, corre de verdad.
   dev:
     cmds:
       - pnpm astro dev
   lint:
     cmds:
-      - pnpm exec astro check
+      - 'if [ -x node_modules/.bin/astro ]; then pnpm exec astro check; else echo "sin astro: lint omitido hasta que exista la app"; fi'
   test:
     cmds:
       - pnpm test --if-present

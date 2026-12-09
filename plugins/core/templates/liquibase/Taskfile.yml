@@ -1,37 +1,51 @@
 version: '3'
 
 vars:
+  # Motor de contenedores: $CTR si está definido; si no, podman si está instalado; si no, docker.
+  CTR:
+    sh: echo "${CTR:-$(command -v podman >/dev/null 2>&1 && echo podman || echo docker)}"
   IMAGE: '@@REPO@@:local'
-  LB: podman run --rm --network host {{.IMAGE}} --url=jdbc:postgresql://localhost:5432/app --username=app --password=app-local-only
+  LB: '{{.CTR}} run --rm --network host {{.IMAGE}} --url=jdbc:postgresql://localhost:5432/app --username=app --password=app-local-only'
 
 tasks:
   image:
     cmds:
-      - 'podman build -t {{.IMAGE}} .'
+      - '{{.CTR}} build -t {{.IMAGE}} .'
   db:up:
     cmds:
-      - podman compose up -d --wait
+      - '{{.CTR}} compose up -d --wait'
   db:down:
     cmds:
-      - podman compose down -v
+      - '{{.CTR}} compose down -v'
   validate:
-    deps:
-      - image
-    cmds:
-      - "'{{.LB}} validate'"
-  sql:
-    desc: SQL que aplicaría update (para revisión)
-    deps:
-      - image
-    cmds:
-      - "'{{.LB}} update-sql'"
-  db-proof:
-    desc: update → tag → rollback → update en una BD efímera (todo changeSet debe tener rollback)
+    desc: Valida los changelogs contra una BD efímera (validate necesita conexión)
     deps:
       - image
     cmds:
       - task: db:up
       - defer: { task: db:down }
+      - '{{.LB}} validate'
+  sql:
+    desc: SQL que aplicaría update (para revisión y squawk)
+    deps:
+      - image
+    cmds:
+      - task: db:up
+      - defer: { task: db:down }
+      - '{{.LB}} update-sql'
+  check:sql:
+    desc: Changesets solo en SQL formateado, con rollback, context, ids y clasificación
+    cmds:
+      - node --test scripts/
+      - node scripts/check-changesets.mjs
+  db-proof:
+    desc: validate → tag → update → rollback → update en una BD efímera (todo changeSet debe tener rollback)
+    deps:
+      - image
+    cmds:
+      - task: db:up
+      - defer: { task: db:down }
+      - '{{.LB}} validate'
       - '{{.LB}} tag baseline'
       - '{{.LB}} update'
       - '{{.LB}} rollback baseline'
@@ -43,7 +57,7 @@ tasks:
   verify:
     cmds:
       - task: lint
-      - task: validate
+      - task: check:sql
       - task: db-proof
   verify:changed:
     cmds:

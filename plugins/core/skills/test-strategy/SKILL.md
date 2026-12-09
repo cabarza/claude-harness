@@ -45,7 +45,7 @@ QA 100 % automático (§19): cada escenario `SC-*` tiene al menos un test **no t
    | tag de release | suite completa sobre el digest final, `release-evidence.md` |
 9. **Mutation testing con Stryker**, incremental sobre lo cambiado y con tope de 5 min: gate `break: 60` en tier alto; en tier medio solo reporte + ratchet en `develop`; los primeros 5 PRs calibran y solo avisan. Bajar `thresholds` lo bloquea el hook (`stryker.config.*` es config de umbral).
 10. **Flaky:** Playwright `retries: 1` + `failOnFlakyTests: true` (detecta, no deja pasar). Cuarentena por PR que mergea una persona: tag `@quarantine`, issue enlazado y caducidad de 14 días; presupuesto 2 % de la suite o 5 tests; si caduca, la CI falla. Nunca reintentar para "hacerlo pasar" ni `sleep`.
-11. **Datos sintéticos:** factories con semilla fija (faker-js); cada test crea sus datos vía API o factory. Seeds de E2E solo en `changelog-e2e.xml` con context `e2e`, que el changelog maestro de prod **no incluye**; `task db:update` sin `--contexts` falla. Nunca datos reales.
+11. **Datos sintéticos:** factories con semilla fija (faker-js); cada test crea sus datos vía API o factory. Seeds de E2E solo en `changelog/seeds/e2e/*.sql` con `context:e2e`, que el changelog maestro de prod **no incluye**; `task db:update` sin `--contexts` falla. Nunca datos reales.
 12. **No trivial:** cada test afirma el THEN observable (estado, respuesta, texto), no solo "no lanza". Sin mocks del sistema bajo prueba; MSW/WireMock solo para fronteras externas.
 
 ## Patrón
@@ -85,7 +85,7 @@ describe('POST /v1/budgets (createBudget)', () => {
 - [ ] `harness test-integrity` en verde; sin `.only`, `.skip` sin issue ni umbrales rebajados.
 - [ ] Integración contra Postgres real (Testcontainers) con esquema de Liquibase, nunca `prisma migrate`.
 - [ ] Mutation: reporte en medio, ≥ 60 % en alto.
-- [ ] Datos sintéticos con semilla fija; seeds E2E solo en `changelog-e2e.xml`.
+- [ ] Datos sintéticos con semilla fija; seeds E2E solo en `changelog/seeds/e2e/*.sql` (`context:e2e`).
 - [ ] Sin `sleep`/timeouts arbitrarios; flaky en cuarentena con issue y caducidad.
 
 ## Errores comunes
@@ -96,10 +96,10 @@ describe('POST /v1/budgets (createBudget)', () => {
 | Mockear el repositorio en un test de integración | Postgres real con Testcontainers |
 | `expect(res.status).toBeDefined()` | Afirmar el valor y el efecto del THEN |
 | Implementer "arregla" el test fijado | Cambiar la spec y volver a correr `test-writer` |
-| Seeds con `insert` sin context | Context `e2e` en `changelog-e2e.xml` |
+| Seeds con `insert` sin context | `context:e2e` en `changelog/seeds/e2e/*.sql` |
 | Subir `retries` para que pase | `retries: 1` + `failOnFlakyTests`; cuarentena si hace falta |
 
 ## Referencias
-- `references/configs.md`: JUnit por runner, jest-expo, Testcontainers + Liquibase, Stryker, factories y `changelog-e2e.xml`.
+- `references/configs.md`: JUnit por runner, jest-expo, Testcontainers + Liquibase, Stryker, factories y seeds de E2E en SQL.
 - Skills: `e2e-from-spec`, `change-proposal`, `api-first`, `liquibase-migrations`.
 - Acuerdo §19, §21, §28 U4–U5, §29.

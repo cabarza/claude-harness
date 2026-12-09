@@ -86,3 +86,24 @@ describe('harness project (repos y clave configurables)', () => {
     assert.equal(r.code, 0, r.out + r.err);
   });
 });
+
+describe('perfil con mapas de flujo y rutas relativas', () => {
+  test('yaml-lite entiende { k: v } en listas, anidado y con comillas', async () => {
+    const { parseYaml } = await import('../../plugins/core/lib/yaml-lite.mjs');
+    const y = parseYaml(`repos:
+  - { name: a-docs, role: specs, stack: docs }
+  - { name: "b, c", tags: [x, y], meta: { k: 1 } }   # comentario
+`);
+    assert.deepEqual(y.repos[0], { name: 'a-docs', role: 'specs', stack: 'docs' });
+    assert.deepEqual(y.repos[1], { name: 'b, c', tags: ['x', 'y'], meta: { k: 1 } });
+  });
+  test('path relativo se resuelve contra root, no contra el cwd', () => {
+    const p = resolveProject({ root: '/w/acme', raw: { project: { key: 'ACME', repos: [
+      { name: 'acme-api', role: 'api', path: 'repo/acme-api' },
+      { name: 'acme-app', role: 'app', path: '/otro/acme-app' },
+    ] } } });
+    assert.deepEqual(p.errors, []);
+    assert.equal(p.repos[0].path, '/w/acme/repo/acme-api');
+    assert.equal(p.repos[1].path, '/otro/acme-app');
+  });
+});

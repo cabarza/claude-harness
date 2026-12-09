@@ -1,6 +1,7 @@
 // Parser YAML mínimo para el perfil del cliente: mapas anidados por indentación,
 // listas de escalares o de mapas simples, escalares (string, número, booleano, null)
-// y comentarios. No soporta anclas, bloques multilínea ni flujo complejo (salvo listas [a, b]).
+// y comentarios. Flujo en una línea: listas [a, b] y mapas { k: v, k2: v2 }, anidables.
+// No soporta anclas ni bloques multilínea.
 
 export function parseYaml(text) {
   const lines = String(text ?? '').split(/\r?\n/)
@@ -79,7 +80,17 @@ function scalar(s) {
   const t = s.trim();
   if (t.startsWith('[') && t.endsWith(']')) {
     const inner = t.slice(1, -1).trim();
-    return inner ? inner.split(',').map((x) => scalar(x)) : [];
+    return inner ? splitFlow(inner).map((x) => scalar(x)) : [];
+  }
+  if (t.startsWith('{') && t.endsWith('}')) {
+    const obj = {};
+    for (const part of splitFlow(t.slice(1, -1))) {
+      if (!part.trim()) continue;
+      const m = part.trim().match(/^("[^"]*"|'[^']*'|[^:]+?)\s*:(?:\s+(.*))?$/);
+      if (!m) throw new Error(`YAML no soportado en mapa de flujo: ${t}`);
+      obj[unquote(m[1])] = m[2] !== undefined && m[2].trim() !== '' ? scalar(m[2]) : null;
+    }
+    return obj;
   }
   if (t.startsWith('"') || t.startsWith("'")) return unquote(t);
   if (/^(true|yes)$/i.test(t)) return true;
@@ -87,4 +98,18 @@ function scalar(s) {
   if (/^(null|~)$/i.test(t)) return null;
   if (/^-?\d+(\.\d+)?$/.test(t)) return Number(t);
   return t;
+}
+
+// Divide por comas de primer nivel, respetando comillas, [] y {}.
+function splitFlow(s) {
+  const parts = []; let depth = 0; let inS = false; let inD = false; let cur = '';
+  for (const c of s) {
+    if (c === "'" && !inD) inS = !inS;
+    else if (c === '"' && !inS) inD = !inD;
+    else if (!inS && !inD && (c === '[' || c === '{')) depth++;
+    else if (!inS && !inD && (c === ']' || c === '}')) depth--;
+    if (c === ',' && depth === 0 && !inS && !inD) { parts.push(cur); cur = ''; } else cur += c;
+  }
+  parts.push(cur);
+  return parts;
 }

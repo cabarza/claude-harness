@@ -794,7 +794,7 @@ project:
     - { name: acme-api,    role: api,    stack: nest }
     - { name: acme-db,     role: schema, stack: liquibase }
     - { name: acme-app,    role: app,    stack: expo }
-    - { name: acme-web,    role: site,   stack: astro, path: ~/work/acme/web }   # path opcional: por defecto <root>/<name>
+    - { name: acme-web,    role: site,   stack: astro, path: ~/work/acme/web }   # path opcional (relativo a root o absoluto); por defecto <root>/<name>
 ```
 
 | Rol | Responsabilidad | Stack de referencia | Pack |

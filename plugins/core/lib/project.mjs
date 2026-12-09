@@ -1,6 +1,6 @@
 // Configuración del proyecto desde el perfil del engagement (acuerdo §29): clave del tracker y repos por rol.
 // Nada está fijo en el harness: cada proyecto define su clave y el nombre, ruta y rol de cada repo.
-import { join, resolve, basename } from 'node:path';
+import { join, resolve, basename, isAbsolute } from 'node:path';
 import { expandHome } from './engagement.mjs';
 
 /** Roles de repo reconocidos. Un proyecto puede tener 0..n repos por rol. */
@@ -37,7 +37,12 @@ export function resolveProject(profile) {
     if (!(role in ROLES)) errors.push(`project.repos[${i}] (${name}): rol desconocido "${role}". Válidos: ${Object.keys(ROLES).join(', ')}.`);
     const stack = r?.stack ? String(r.stack) : null;
     if (stack && !STACKS.includes(stack)) errors.push(`project.repos[${i}] (${name}): stack desconocido "${stack}". Válidos: ${STACKS.join(', ')}.`);
-    const path = r?.path ? resolve(expandHome(String(r.path))) : (root && name ? join(root, name) : null);
+    // path relativo ⇒ relativo a root (nunca al directorio actual); sin path ⇒ <root>/<name>.
+    const given = r?.path ? expandHome(String(r.path)) : null;
+    const path = given
+      ? (isAbsolute(given) ? resolve(given) : (root ? resolve(root, given) : null))
+      : (root && name ? join(root, name) : null);
+    if (given && !isAbsolute(given) && !root) errors.push(`project.repos[${i}] (${name}): path relativo sin root.`);
     return { name, role, stack, path, remote: r?.remote ? String(r.remote) : null };
   });
   const names = repos.map((r) => r.name).filter(Boolean);

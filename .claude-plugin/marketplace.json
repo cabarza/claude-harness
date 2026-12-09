@@ -5,37 +5,37 @@
   },
   "metadata": {
     "description": "Harness SDD multirepo: guardrails de seguridad, QA automatizado y flujo de entrega",
-    "version": "0.2.4"
+    "version": "0.2.5"
   },
   "plugins": [
     {
       "name": "core",
       "source": "./plugins/core",
       "description": "Núcleo del harness: hooks de seguridad, integridad de tests y scripts harness",
-      "version": "0.2.4"
+      "version": "0.2.5"
     },
     {
       "name": "pack-nest",
       "source": "./plugins/pack-nest",
-      "version": "0.2.4",
+      "version": "0.2.5",
       "description": "Skills NestJS: convenciones y seguridad"
     },
     {
       "name": "pack-rn",
       "source": "./plugins/pack-rn",
-      "version": "0.2.4",
+      "version": "0.2.5",
       "description": "Skills Expo/React Native: convenciones y seguridad móvil"
     },
     {
       "name": "pack-react",
       "source": "./plugins/pack-react",
-      "version": "0.2.4",
+      "version": "0.2.5",
       "description": "Skills React web: convenciones y UI responsiva/accesible"
     },
     {
       "name": "pack-pg",
       "source": "./plugins/pack-pg",
-      "version": "0.2.4",
+      "version": "0.2.5",
       "description": "Skills PostgreSQL/Liquibase: migraciones y pipeline"
     }
   ]

@@ -26,9 +26,10 @@ Primero se descubre, después se propone: el harness **adopta** las convenciones
 6. **Ramas protegidas del cliente:** si usa `master`, `release/*` o `trunk`, se listan en `git.protected_branches`; los hooks las respetan.
 7. **CLAUDE.md ≤ 100 líneas** y solo si el cliente adopta Claude: comandos `task`, convenciones del repo y enlaces; sin secretos, URLs internas ni datos del cliente. Si adopta el harness, se exporta solo `.harness/client.yaml` (convenciones, gates, aprobadores).
 8. **PR de footprint mínimo:** una rama `feature/<TICKET>-harness-bootstrap` (o la convención del cliente), con lo imprescindible (Taskfile si falta, CLAUDE.md, ajustes de CI aprobados). No cambia linters, formatos ni flujo del cliente. La persona lo revisa y mergea.
-9. **`--greenfield`:** scaffold completo con los estándares del harness (`repo-standards`, `ci-pipelines`, `container-deploy`). `CODEOWNERS`, `.github/prod-approvers` y `.release-please-manifest.json` están en deny para el agente: se proponen en la descripción del PR y los crea una persona.
+9. **`--greenfield`:** scaffold completo con los estándares del harness (`repo-standards`, `ci-pipelines`, `container-deploy`). `harness scaffold` genera `.release-please-manifest.json` inicial (`0.0.0`) y va en el commit de bootstrap; después solo lo cambia release-please (el agente no lo edita ni lo borra). `CODEOWNERS` y `.github/prod-approvers` están en deny para el agente: se proponen en la descripción del PR y los crea una persona.
 10. **Ajustar `harness triage`** a las rutas detectadas (contratos, changelogs, auth) y registrar el resultado del discovery en el PR.
-11. **Token del agente** fine-grained, solo los repos del engagement, sin `administration`, `secrets` ni `actions:write`; `workflows: write` solo durante el scaffold.
+11. **Comandos para la persona** (los que corre con `!` o en su terminal): siempre con rutas absolutas (`git -C /ruta/abs/repo ...`), porque su shell no está en el cwd del agente.
+12. **Token del agente** fine-grained, solo los repos del engagement, sin `administration`, `secrets` ni `actions:write`; `workflows: write` solo durante el scaffold.
 
 ## Patrón
 Proyecto multirepo de referencia (§29): repos clonados bajo una raíz, uno de ellos como hub de specs. Nombres, rutas y clave son **los del proyecto real**, descubiertos en el discovery y confirmados por la persona (aquí, de ejemplo).

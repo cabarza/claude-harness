@@ -24,7 +24,7 @@ task dev
 ## Comandos
 
 | Comando | Qué hace |
-|---|---|
+| --- | --- |
 | `task verify` | Lint, tipos y tests |
 | `task verify:changed` | Lo mismo, solo sobre lo cambiado |
 | `task e2e` | Pruebas E2E en un ambiente efímero |

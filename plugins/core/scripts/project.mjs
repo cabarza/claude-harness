@@ -20,7 +20,7 @@ Se configura en el perfil del engagement (HARNESS_PROFILE):
       - name: <repo>          # nombre real del repo
         role: specs|api|schema|app|site|infra|other
         stack: nest|expo|liquibase|astro|docs|other
-        path: <ruta>          # opcional; por defecto <root>/<name>
+        path: <ruta>          # opcional; relativa a root; por defecto <root>/<name>
 `;
 
 export async function run(argv, ctx) {

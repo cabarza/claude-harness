@@ -49,7 +49,7 @@ El usuario no puede fijar un monto objetivo mensual ni ver su avance.
 - SC-PBK-12-4 La pantalla Metas muestra el avance en %.
 
 ## Datos personales
-1. `goal.amount`, `goal.month` (personal: datos financieros del titular); `goal.id` (internal).
+1. `goal.amount`, `goal.month` (sensitive: datos financieros del titular, §29 P9); `goal.id` (internal).
 2. Finalidad: mostrar avance del ahorro. Base legal: ejecución del contrato del servicio.
 3. Minimización: no se guarda descripción libre; solo monto y mes.
 4. Retención: mientras la cuenta exista; se borra con la cuenta (job de purgado).

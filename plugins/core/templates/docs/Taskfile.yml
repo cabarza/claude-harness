@@ -1,0 +1,15 @@
+version: '3'
+
+tasks:
+  lint:
+    cmds:
+      - pnpm exec markdownlint-cli2 "**/*.md" "#node_modules"
+  verify:
+    cmds:
+      - task: lint
+  verify:changed:
+    cmds:
+      - task: lint
+  ci:
+    cmds:
+      - task: lint

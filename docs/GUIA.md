@@ -1,0 +1,263 @@
+# Guía de uso de claude-harness
+
+> Esta guía describe cómo se usa el harness acordado en [`acuerdo-arquitectura-harness.md`](acuerdo-arquitectura-harness.md).
+> Los comandos, skills y scripts que nombra son **los del diseño acordado**: se irán implementando según las fases de §23.
+> No es un comando ni una skill: no consume tokens.
+
+---
+
+## 1. Ideas clave en 1 minuto
+- **Todo empieza en un ticket** de Jira o Trello. El ticket da nombre al cambio, a la rama, a los commits y al PR.
+- **SDD ligero:** propuesta de 1 página o menos, escenarios `SC-*` y contrato OpenAPI. Después vienen los tests en rojo, la implementación y la verificación.
+- **El riesgo lo calcula un script** (`harness triage`):
+  - **Bajo:** solo TDD.
+  - **Medio:** propuesta y revisores condicionales.
+  - **Alto:** threat model, suite completa y mutation testing.
+- **Primero lo determinista, después la IA.** Linters, Semgrep, Spectral y tests corren sin gastar tokens; los revisores IA solo actúan si hay hallazgos.
+- **QA 100 % automatizado.** Nadie prueba a mano: si alguien tiene una duda, se convierte en un escenario nuevo.
+- **Toda integración entre ramas es por PR aprobado a mano**, incluido hijo → padre.
+- **Las personas deciden; el agente propone.** El agente nunca:
+  - hace merge a `develop`/`main`;
+  - despliega a staging o prod;
+  - toca secretos;
+  - ejecuta `tofu apply`.
+
+## 2. Roles
+| Quién | Hace |
+|---|---|
+| **Persona (FDE / tech lead)** | Prioriza los tickets, aprueba la propuesta en tier medio y alto, revisa y mergea los PRs a `develop`/`main`, mergea el release y el PR de promoción a prod, ejecuta `tofu apply` y relanza jobs con falla de infra |
+| **Agente orquestador** (sesión principal) | Propone, planifica, lanza los subagentes, hace push de ramas feature, abre los PRs (hijo → padre y padre → develop) y corrige la CI. Nunca mergea |
+| **Subagentes** | `Explore`, `contract-author`, `test-writer`, `implementer` y los revisores (ver §8) |
+| **CI (GitHub Actions)** | Verifica todo, despliega a dev y staging, abre el PR de promoción a prod y despliega a prod después del merge humano |
+
+## 3. Prerrequisitos (una vez por máquina)
+1. Instalar Claude Code y agregar el marketplace del harness en el **scope de usuario**:
+   ```bash
+   claude plugin marketplace add <org-fde>/claude-harness
+   claude plugin install core@claude-harness
+   ```
+2. Herramientas locales:
+   - `git`, `gh`;
+   - `task` (go-task);
+   - **Podman** (rootless) o Docker Engine CE;
+   - `pnpm` vía Corepack;
+   - Node LTS (todo el piloto es TypeScript); JDK 21 + Maven/Gradle solo si se usa Spring (fase 2);
+   - `opentofu`, `aws` CLI;
+   - lefthook.
+3. Para Testcontainers sobre Podman:
+   ```bash
+   export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock
+   export TESTCONTAINERS_RYUK_DISABLED=true
+   ```
+
+## 4. Catálogo de skills: qué hace cada una y cuándo se activa
+Las skills se cargan solas cuando la tarea coincide con su descripción. No hace falta invocarlas a mano.
+
+| Skill | Se activa cuando… | Aporta |
+|---|---|---|
+| `engagement-bootstrap` | empiezas con un cliente o proyecto (`/engagement-init`) | discovery, perfil del cliente, scaffold `--greenfield` |
+| `repo-standards` | creas o tocas README, CHANGELOG, commits, ramas, versiones o el front con pnpm | README estándar, Conventional Commits, flujo git, release-please, pnpm |
+| `change-proposal` | `/propose <TICKET>` | propuesta de 1 página o menos, bloque de datos, tier, escenarios `SC-*`, plan de hijos |
+| `api-first` | se crea o cambia un endpoint o evento | OpenAPI 3.1, `x-data-classification`, Spectral/oasdiff, codegen |
+| `secure-by-design` · `privacy-by-design` · `threat-model` | hay auth, PII o tier alto | ASVS/API Top 10, minimización y retención, STRIDE/LINDDUN |
+| `test-strategy` | se planifican o escriben pruebas | qué tipo de test, gates por tier, mutation, flaky, datos de prueba, contract-lite |
+| `e2e-from-spec` | hay escenarios `SC-*` que necesitan E2E | Playwright (web) y Maestro (móvil) desde Given/When/Then; self-healing de selectores |
+| `liquibase-migrations` | cambia `db/changelog/**` | expand/contract, rollback, contexts, seeds E2E aparte, migraciones remotas |
+| `react-conventions` · `responsive-ui` | front React y RN | estructura, cliente generado, seguridad web, responsive web y RN (safe areas, fuente dinámica) + WCAG |
+| `nestjs-conventions` · `nestjs-security` | back NestJS | módulos, DTOs validados, guards, ValidationPipe, helmet, throttler, codegen |
+| `rn-conventions` · `mobile-security-privacy` | app React Native | Expo/RN, cliente generado, secure storage, permisos mínimos, MASVS |
+| `container-deploy` | Dockerfile, compose, infraestructura o deploy | contenedores rootless, OpenTofu, target EC2-SSM, portabilidad |
+| `ci-pipelines` · `ci-failure-triage` · `supply-chain` | workflows, fallas de CI, dependencias | GHA + Taskfile, secretos OIDC, SBOM y firma, diagnóstico de fallas |
+| `handoff-docs` | `/handoff` | ADRs, runbooks, ownership, revocación |
+
+*Fase 2: Spring Boot, iOS, Trello/GitHub Issues, `release-promotion`, `postgres-data-protection`.*
+
+## 5. Comandos
+| Comando | Uso |
+|---|---|
+| `/engagement-init [--greenfield] --tracker jira:<KEY>\|trello:<board>` | Prepara un cliente o proyecto nuevo |
+| `/propose <TICKET>` | Lee el ticket y crea el triage, la propuesta, los escenarios `SC-*`, la rama padre y el plan de hijos |
+| `/apply [--parallel]` | Ejecuta las oleadas: contrato → tests en rojo → implementación |
+| `/verify [--e2e]` | Verificación local completa; `--e2e` levanta `compose.e2e.yaml` |
+| `/review` | Corre lo determinista, después los revisores condicionales y `/code-review`, y abre el PR a `develop` |
+| `/ci-fix` | Lee el paso que falló, lo diagnostica, lo corrige y hace push (máximo 2 intentos) |
+| `/triage` | Recalcula el tier del diff actual |
+| `/archive` | Archiva el cambio de OpenSpec después del merge |
+| `/handoff` · `/engagement-close` | Traspaso al cliente · limpieza local |
+
+---
+
+## 6. Flujo A: proyecto desde cero (greenfield)
+
+| # | Persona | Agente |
+|---|---|---|
+| 1 | Crea el repo en GitHub (plan Free), el tablero de Jira/Trello y el token fine-grained del agente (§17 y §28 del acuerdo) | — |
+| 2 | — | `/engagement-init --greenfield --tracker jira:<KEY>` |
+| 3 | — | Genera el scaffold y abre el **PR de footprint** (ver lista abajo) |
+| 4 | Revisa y mergea el PR de footprint | — |
+| 5 | Configura **a mano** el repo: merge solo por PR (disciplina), squash/merge commit, borrado automático de ramas, `.github/prod-approvers`. Sin rulesets (plan Free, §28) | Te entrega el checklist exacto; `guard-direct-push.yml` alerta de pushes directos |
+| 6 | Ejecuta `task infra:bootstrap` (`tofu apply`: VPC, EC2, ECR, SSM, roles OIDC por ambiente) | Prepara el plan (`infra-plan.yml` lo comenta en el PR) |
+| 7 | Verifica la fase 0: pruebas de abuso de hooks e IAM en verde | Las ejecuta y reporta |
+| 8 | Sigue con el **Flujo B** para el primer feature | — |
+
+**Qué incluye el scaffold del paso 3:**
+- `README.md` y `CHANGELOG.md` estándar;
+- `Taskfile.yml`;
+- `Dockerfile`, `compose.yaml` y `compose.e2e.yaml`;
+- los workflows de GHA (§18 del acuerdo);
+- lefthook y commitlint;
+- `release-please-config.json`;
+- `CODEOWNERS`;
+- `openspec/`;
+- `infra/tofu/` y `deploy/`;
+- la rama `develop`.
+
+## 7. Flujo B: nuevo feature
+
+```
+develop ──► feature/PROJ-123-login-otp            (padre, efímera)
+              ├──► feature/PROJ-123-login-otp--back   (hijo: back + BD)
+              ├──► feature/PROJ-123-login-otp--web    (hijo: front)
+              └──► feature/PROJ-123-login-otp--mobile (hijo, si aplica)
+```
+
+| # | Persona | Agente | Qué pasa por debajo |
+|---|---|---|---|
+| 1 | Prioriza `PROJ-123` en el tablero | — | — |
+| 2 | — | `/propose PROJ-123` | `harness tracker get` (PII redactada) → triage → propuesta de 1 página o menos con bloque de datos → escenarios `SC-PROJ-123-n` → rama padre desde `develop` → ticket a *In Progress* |
+| 3 | **Aprueba la propuesta** (tier medio o alto). En tier alto, revisa también el threat model | — | — |
+| 4 | — | `/apply --parallel` | **Oleada 1:** `contract-author` (OpenAPI + codegen). **Oleada 2:** hasta 3 `test-writer` hacen commit de los tests en rojo, que quedan bloqueados. **Oleada 3:** hasta 3 `implementer` trabajan en worktrees hasta dejarlos en verde. Un hook verifica cada subagente al terminar (`SubagentStop`) |
+| 5 | **Revisa y mergea cada PR hijo → padre** | Abre un PR por hijo hacia la rama padre | La CI corre en cada push y en cada PR |
+| 6 | — | `/verify --e2e` | unit, integración, E2E en compose efímero, DB-proof, spec-coverage, mutation según tier |
+| 7 | — | `/review` | gitleaks, Semgrep, Spectral, oasdiff, squawk → revisores IA solo si hay hallazgos → PR padre → `develop` con título Conventional Commit; el ticket pasa a *In Review* |
+| 8 | — | Si la CI falla: `/ci-fix` | Máximo 2 intentos; después te avisa. Un job con falla de infra **lo relanzas tú** |
+| 9 | **Revisa y mergea** (squash) | — | Deploy automático a **dev**; el ticket pasa a *Done* |
+| 10 | — | `/archive` | La spec delta se archiva en `openspec/specs` |
+
+**Atajos por tier:**
+- **Tier bajo** (docs, refactor o fix sin contrato ni esquema): un solo agente con TDD, sin propuesta formal ni subagentes. Los pasos 3–4 se reducen a "test en rojo → código → verde".
+- **Tier alto:** sin paralelismo, con el threat model primero. En el PR corre la suite E2E completa y el gate de mutation ≥ 60 %.
+
+**Reglas de paralelismo:**
+- Nunca dos subagentes tocan a la vez el contrato, el changelog de Liquibase, los lockfiles ni los workflows.
+- Las dependencias nuevas las agrega el orquestador antes del fan-out.
+
+## 8. Mapa de subagentes
+| Subagente | Cuándo | Ve | No puede |
+|---|---|---|---|
+| `Explore` (Haiku) | discovery | el repo (solo lectura) | escribir |
+| `contract-author` (Sonnet) | oleada 1 | propuesta y OpenAPI | tocar código de app |
+| `test-writer` (Sonnet) | oleada 2 | **solo** la spec, los SC y el contrato | ver la implementación |
+| `implementer` (Sonnet) | oleada 3 | propuesta, contrato, sus rutas y sus SC | editar tests bloqueados, lockfiles ni workflows |
+| `security-privacy-reviewer` · `db-migration-reviewer` · `pipeline-security-reviewer` | si hay hallazgos o cambia la capa | el diff y los hallazgos | modificar código |
+
+## 9. Flujo C: release y despliegue
+
+| # | Persona | Automático |
+|---|---|---|
+| 1 | Mergea el **PR de promoción `develop → main`** (lo abre `promote-main.yml`) | — |
+| 2 | — | release-please abre el **PR de release** (versión semver + `CHANGELOG.md`) |
+| 3 | Mergea el PR de release | Se crea el tag `vX.Y.Z` |
+| 4 | — | `cd-release.yml`: **build único** → SBOM y firma → **suite E2E completa sobre ese digest** → attestation → deploy a **staging** (incluye la migración Liquibase en el host) → abre el **PR de promoción a prod** (`deploy/envs/prod.lock`) |
+| 5 | Revisa `release-evidence.md` y **mergea el PR de promoción** (debes estar en `.github/prod-approvers`) | `cd-prod.yml` despliega **el mismo digest** a prod → smoke de solo lectura |
+| 6 | — | Si el healthcheck falla: vuelve al digest anterior y abre un PR que revierte el lock |
+| 7 | — | `sync-develop.yml` hace el back-merge `main → develop` |
+
+**Fix urgente:**
+- Si `develop` es liberable, el fix es un Flujo B prioritario seguido del Flujo C.
+- Si no lo es, se crea `fix/<KEY>-<n>-<slug>` desde `main` → PR a `main` (suite completa + DB-proof) → release patch → sync a `develop`.
+
+## 10. Flujo D: cliente con repos existentes (brownfield, FDE)
+1. `/engagement-init --tracker jira:<KEY>`. Sin `--greenfield`: hace discovery y **adopta las convenciones del cliente**.
+2. Revisa el perfil generado (`engagements/<cliente>/profile.yaml`, en tu repo privado) y el PR de footprint mínimo.
+3. Sigue el Flujo B. Si el cliente no usa git flow, el perfil lo indica y los nombres de rama se adaptan. Los guardrails de seguridad no se adaptan.
+4. Al cerrar: `/handoff`. Genera la documentación, la bitácora y el checklist de revocación del token y del acceso.
+
+## 11. Cuando algo falla
+| Situación | Qué hacer |
+|---|---|
+| La CI falla en el PR | `/ci-fix`. Si es infra, relanza el job tú |
+| Test flaky | El agente propone la cuarentena (`@quarantine`, issue, 14 días); tú la apruebas en el PR |
+| E2E rota por un selector | El agente solo puede arreglar el localizador (commit `test(e2e): heal selector`); si cambia una aserción, es un cambio de spec |
+| Un hook bloquea algo legítimo | No lo desactives: regístralo como falso positivo. Si un hook pasa del 20 % de falsos positivos, se ajusta |
+| Mutation bajo el umbral | Faltan aserciones: el `test-writer` las refuerza; no se baja el umbral (lo bloquea `test-integrity`) |
+
+## 12. Checklist rápido de reglas
+- [ ] Commits en Conventional Commits con `Refs: <TICKET>`.
+- [ ] Ramas `feature/<TICKET>-<slug>` y, para los hijos, `--<parte>`.
+- [ ] Front solo con **pnpm**: sin `package-lock.json` ni `yarn.lock`.
+- [ ] Nunca editar `CHANGELOG.md` ni versiones a mano: lo hace release-please.
+- [ ] Liquibase 5.x Community; seeds solo en `changelog-e2e.xml`; siempre `--contexts`.
+- [ ] Toda integración entre ramas por PR mergeado a mano. Nunca push directo a `main`/`develop`.
+- [ ] Sin datos reales en el entorno del agente; las fixtures son sintéticas.
+- [ ] README con las secciones estándar (`harness readme-check`).
+- [ ] Cada criterio de aceptación tiene su `SC-*` y su test en verde.
+
+## 13. Ejemplo: proyecto multirepo con hub de specs
+Decisiones de referencia: §29 del acuerdo. Los nombres de los repos y la clave del tracker **los defines tú en el perfil**: los de abajo (`acme-*`, `ACME`) son solo un ejemplo.
+
+**Una vez:**
+1. Instala el marketplace y los plugins:
+   ```bash
+   claude plugin marketplace add <ruta>/claude-harness
+   claude plugin install core@claude-harness
+   claude plugin install pack-nest@claude-harness
+   claude plugin install pack-rn@claude-harness
+   claude plugin install pack-react@claude-harness
+   claude plugin install pack-pg@claude-harness
+   ```
+2. Crea el perfil `~/engagements/<cliente>/profile.yaml` con tu clave y tus repos:
+   ```yaml
+   client: acme
+   root: ~/work/acme
+   git:
+     remotes: [github.com/<owner>/*]
+   project:
+     name: Acme
+     key: ACME                     # la clave real de tu proyecto en Jira
+     repos:
+       - { name: acme-specs, role: specs,  stack: docs }
+       - { name: acme-api,   role: api,    stack: nest }
+       - { name: acme-db,    role: schema, stack: liquibase }
+       - { name: acme-app,   role: app,    stack: expo }
+   tracker:
+     type: jira
+     url: https://<sitio>.atlassian.net
+   ```
+   Crea también un alias, por ejemplo `alias claude-acme='HARNESS_PROFILE=~/engagements/acme/profile.yaml claude'`.
+3. Valida el perfil con `harness project check` y revisa cómo quedó con `harness project`.
+4. Crea `~/.claude/harness/secrets/jira.json` con `{"email": "...", "token": "<API token de Atlassian>"}`. Lo creas tú; el agente no puede leerlo.
+5. Comprueba la conexión con Jira: `harness tracker get <KEY>-1`.
+6. Crea la GitHub App de release (§29 P8). release-please (y, cuando exista, el PR de promoción) usa su token de corta duración, para que el tag `v*` dispare el despliegue a staging. La creas tú: el agente no maneja secretos.
+   1. Ve a **Settings → Developer settings → GitHub Apps → New GitHub App**, en tu cuenta o en la de la organización dueña de los repos. No uses *OAuth Apps*: esas no tienen llave privada.
+   2. **Nombre:** debe ser único en todo GitHub y no puede coincidir con un usuario u organización existente ("name is reserved for the account @…"). Usa un prefijo propio, por ejemplo `<owner>-release-bot` (hasta 34 caracteres). El nombre solo se ve en los commits como `<slug>[bot]`; los workflows usan el Client ID.
+   3. **Homepage URL:** la URL del repo hub o la de tu cuenta.
+   4. **Webhook:** desmarca *Active*.
+   5. **Repository permissions:** *Contents* → Read and write y *Pull requests* → Read and write. Nada más.
+   6. **Where can this GitHub App be installed:** *Only on this account*. Pulsa **Create GitHub App**.
+   7. En la página de la app, anota el **Client ID** (sección *About*, empieza con `Iv`). Es lo que usa el workflow; el App ID ya no hace falta.
+   8. Genera la llave privada: en la barra lateral izquierda, **Credentials → Key pairs → New key**. Se descarga un `.pem`. GitHub solo guarda la parte pública: si lo pierdes, generas otra llave y borras la anterior.
+   9. Instala la app: **Install App** en la barra lateral → tu cuenta → *Only select repositories* → los repos de `project.repos`.
+   10. Guarda la llave como secreto y el Client ID como variable en cada repo, desde tu terminal (no dentro de la sesión del agente, para que la llave no quede en la conversación):
+       ```bash
+       gh variable set RELEASE_APP_CLIENT_ID --repo <owner>/<repo> --body "<Client ID>"
+       gh secret set RELEASE_APP_PRIVATE_KEY --repo <owner>/<repo> < ~/Descargas/<archivo>.pem
+       ```
+       En una organización, una sola vez con `--org <org> --repos <repo1>,<repo2>` en lugar de `--repo`. El workflow `release-please.yml` de la plantilla ya los usa.
+   11. Borra el `.pem` de Descargas o muévelo a tu gestor de contraseñas. Nunca lo dejes dentro de un repo.
+
+**Scaffold de cada repo.** Desde la sesión con el perfil activo, en una rama `feature/<KEY>-<n>-harness-bootstrap`, ejecuta dentro de cada repo:
+
+```bash
+harness scaffold --dest . --var DESCRIPTION="..."
+```
+
+El tipo de plantilla, el nombre del repo, la clave y el hub se toman del perfil (`stack`, `name`, `project.key` y el repo con rol `specs`). Cualquier `--var` los sobrescribe. El scaffold no pisa archivos existentes: solo fusiona `package.json`. Revisa el diff y abre el PR hacia `develop`.
+
+**Cada feature:**
+1. `/propose <KEY>-<n>`: crea la propuesta en el repo `specs` y las ramas padre en los repos afectados.
+2. Apruebas la propuesta.
+3. `/apply <KEY>-<n>`: corre las oleadas en orden `schema` → `api` → `app`. Cada hijo abre su PR al padre y tú los mergeas.
+4. `/review`: abre el PR padre → `develop` y mueve el ticket a In Review.
+5. Lo mergeas.
+6. `/archive <KEY>-<n>`: archiva la propuesta.

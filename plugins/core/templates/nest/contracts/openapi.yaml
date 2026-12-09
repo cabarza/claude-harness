@@ -1,0 +1,42 @@
+openapi: 3.1.0
+info:
+  title: @@PROJECT@@ API
+  version: 0.1.0
+  description: Contrato fuente de @@REPO@@ (contract-first). Cada propiedad lleva x-data-classification.
+servers:
+  - url: http://localhost:3000
+security:
+  - bearerAuth: []
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      security: []
+      tags: [health]
+      responses:
+        '200':
+          description: Servicio disponible
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  schemas:
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+          x-data-classification: public
+    Problem:
+      description: RFC 9457
+      type: object
+      properties:
+        type: { type: string, format: uri, x-data-classification: public }
+        title: { type: string, x-data-classification: public }
+        status: { type: integer, x-data-classification: public }
+        detail: { type: string, x-data-classification: public }
+        instance: { type: string, x-data-classification: public }

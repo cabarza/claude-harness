@@ -1,0 +1,20 @@
+---
+description: Revisión en capas del cambio (determinista → revisores condicionales → code-review) y apertura del PR padre → develop
+argument-hint: [--base <rama>] [--no-pr]
+---
+
+Revisa el cambio de la rama padre actual antes de integrarlo a `develop`.
+
+1. **Verificación determinista.** Ejecuta `/verify` sobre todos los repos afectados. Si algo falla, detente y repórtalo.
+2. **Triage.** Ejecuta `harness triage --json` para obtener el tier y las señales.
+3. **Revisores condicionales,** en paralelo (máximo 3), solo si aplican:
+   - `security-privacy-reviewer`: si hay señales de seguridad, auth, PII o secretos, o findings de Semgrep, gitleaks o Spectral.
+   - `db-migration-reviewer`: si cambian los changelogs de Liquibase.
+   - `pipeline-security-reviewer`: si cambian workflows, Dockerfiles, compose, IaC o el deploy.
+4. **Code review.** Ejecuta `/code-review` sobre el diff si el tier es medio o alto, o si la persona lo pide.
+5. **Consolidación.** Reúne los findings en una tabla única ordenada por severidad. Los de severidad alta se corrigen en la rama, o se justifican, antes de abrir el PR.
+6. **PR** (se omite con `--no-pr`). Abre el PR `feature/<TICKET>-<slug>` → `develop` con `gh pr create`.
+   - Título en Conventional Commits.
+   - Cuerpo con resumen, `Refs: <TICKET>`, tier, escenarios SC cubiertos, bloque de datos y checklist de checks.
+   - Ejecuta `harness tracker transition <TICKET> "In Review"` y `harness tracker link <TICKET> <url del PR> --title "PR"`.
+7. **Recordatorio a la persona:** el merge lo hace ella, después de comprobar que los checks están en verde. En GitHub Free no hay checks requeridos (§28 U3).

@@ -1,0 +1,17 @@
+# Ambiente efímero de E2E: BD nueva, migrada y con seeds sintéticos (context e2e). Se destruye al terminar.
+services:
+  db:
+    image: docker.io/library/postgres:17-alpine
+    environment: { POSTGRES_DB: app, POSTGRES_USER: app, POSTGRES_PASSWORD: e2e-only }
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U app"], interval: 2s, retries: 30 }
+  migrate:
+    image: @@LIQUIBASE_IMAGE@@
+    depends_on: { db: { condition: service_healthy } }
+    command: ["--url=jdbc:postgresql://db:5432/app", "--username=app", "--password=e2e-only", "--changelog-file=changelog/db.changelog-e2e.yaml", "--contexts=e2e", "update"]
+  api:
+    build: .
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    environment:
+      DATABASE_URL: postgresql://app:e2e-only@db:5432/app
+    ports: ["3000:3000"]
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/health"], interval: 2s, retries: 30 }

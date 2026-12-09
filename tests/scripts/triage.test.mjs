@@ -95,6 +95,16 @@ describe('classify: alto', () => {
     assert.equal(one('db/changelog/007.sql', ['UPDATE users', 'SET active = true;']).tier, 'alto');
     assert.equal(one('db/changelog/008.sql', ['UPDATE users SET active = true WHERE id = 1;'], [], 'A').tier, 'medio');
   });
+  test('SQL formateado: cabecera y --rollback por changeset', () => {
+    const ok = ['--liquibase formatted sql', '', '--changeset eq:PROJ-1-01-create-x', 'CREATE TABLE x (id int);', '--rollback DROP TABLE x;'];
+    const r = one('changelog/changes/0001-x.sql', ok, [], 'A');
+    assert.ok(!ids(r).includes('liquibase-sin-rollback'));
+    assert.ok(!ids(r).includes('liquibase-sql-sin-formato'));
+    assert.equal(r.tier, 'medio');
+    assert.ok(ids(one('changelog/changes/0002-x.sql', ok.slice(0, 4), [], 'A')).includes('liquibase-sin-rollback'));
+    assert.ok(ids(one('changelog/seeds/e2e/0001-x.sql', ok.slice(1), [], 'A')).includes('liquibase-sql-sin-formato'));
+    assert.ok(!ids(one('db/changelog/sql/legacy.sql', ['UPDATE x SET a = 1 WHERE id = 1;'], [], 'A')).includes('liquibase-sql-sin-formato'), 'sqlFile de un XML: fuera de la convención');
+  });
   test('addColumn NOT NULL sin default', () => {
     assert.ok(ids(one('db/changelog/009.yaml', ['- addColumn:', '    columns:', '      - column:', '          constraints:', '            nullable: false'], [], 'A')).includes('liquibase-not-null'));
   });

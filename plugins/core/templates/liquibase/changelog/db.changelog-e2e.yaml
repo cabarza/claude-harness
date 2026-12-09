@@ -1,8 +1,8 @@
-# Raíz SOLO para ambientes efímeros de E2E: el maestro + los seeds sintéticos.
+# Raíz SOLO para ambientes efímeros de E2E: el maestro + los seeds sintéticos (SQL con context:e2e).
 databaseChangeLog:
   - include:
       file: db.changelog-master.yaml
       relativeToChangelogFile: true
-  - include:
-      file: changelog-e2e.xml
+  - includeAll:
+      path: seeds/e2e/
       relativeToChangelogFile: true

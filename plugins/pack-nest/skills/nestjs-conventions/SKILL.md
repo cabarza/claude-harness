@@ -9,7 +9,7 @@ description: Usar cuando se crea o modifica código del back NestJS - módulos, 
 El contrato `contracts/openapi.yaml` manda y el esquema lo manda Liquibase. El back implementa ambos: controllers finos, lógica en services por dominio, errores RFC 9457 y Prisma solo como cliente generado por introspección.
 
 ## Cuándo
-- Endpoints, módulos, DTOs, pipes, filters, interceptors o config del repo `back`.
+- Endpoints, módulos, DTOs, pipes, filters, interceptors o config del repo con rol `api`.
 - Ajustar el back a un cambio de contrato o de esquema.
 - Tests unitarios y de integración del back.
 
@@ -28,7 +28,7 @@ El contrato `contracts/openapi.yaml` manda y el esquema lo manda Liquibase. El b
 7. **Prisma por introspección:** `prisma db pull` contra una BD migrada por Liquibase → `prisma generate`. Prohibido `prisma migrate *` y `prisma db push`; no edites a mano `schema.prisma` salvo `@map`/nombres de relación que `db pull` conserve. Gate: pendiente; hoy ningún hook ni check lo bloquea, así que el revisor verifica que no exista `prisma/migrations/`.
 8. **Config tipada:** `@nestjs/config` con validación al arrancar (zod o Joi); la app no levanta si falta una variable. Nada de `process.env` fuera del módulo de config.
 9. **Logging estructurado sin PII:** `nestjs-pino` (o logger JSON equivalente) con `redact` de `authorization`, `cookie`, contraseñas, tokens y campos `personal`/`sensitive`. Nunca loguees bodies completos. Gate: Semgrep taint (§5).
-10. **Tests:** unit con Jest (services con dependencias simuladas); integración con Supertest + Testcontainers (Postgres con el changelog de Liquibase aplicado) + jest-openapi. Cada test lleva su `SC-PROJ-<n>-<m>` en el nombre. Gate: `harness spec-coverage`, diff-coverage ≥ 80 %, `harness test-integrity`.
+10. **Tests:** unit con Jest (services con dependencias simuladas); integración con Supertest + Testcontainers (Postgres con el changelog de Liquibase aplicado) + jest-openapi. Cada test lleva su `SC-<KEY>-<n>-<m>` en el nombre. Gate: `harness spec-coverage`, diff-coverage ≥ 80 %, `harness test-integrity`.
 11. **pnpm** como gestor de paquetes; nada de `npm install`/`yarn` (el hook pregunta).
 
 ## Patrón
@@ -92,7 +92,7 @@ Resumen; la completa que carga `/review` está en [references/checklist-revision
 | Devolver el objeto de Prisma tal cual | DTO de respuesta con los campos del contrato |
 | `ValidationPipe` sin `whitelist` | Pipe global con `whitelist` + `forbidNonWhitelisted` + `transform` |
 | `throw new Error()` en un service | Excepción HTTP de Nest o de dominio mapeada en el filtro |
-| `prisma migrate dev` para agregar una columna | PR en `liquibase` → `prisma db pull` |
+| `prisma migrate dev` para agregar una columna | PR en el repo `schema` → `prisma db pull` |
 | Generar el OpenAPI con `@nestjs/swagger` y commitearlo como fuente | El YAML es la fuente; los decoradores, si se usan, no lo reemplazan |
 | `console.log(req.body)` | Logger estructurado con `redact` y sin bodies |
 | Mock de Prisma en tests de integración | Testcontainers con el esquema real de Liquibase |

@@ -1,6 +1,6 @@
 # Plantilla del change OpenSpec
 
-Estructura de `openspec/changes/<TICKET>-<slug>/` (con hub de specs, dentro de `<proyecto>-docs`, §29 P1):
+Estructura de `openspec/changes/<TICKET>-<slug>/` (con hub de specs, dentro de `<repo specs>`, §29 P1):
 
 ```
 <TICKET>-<slug>/

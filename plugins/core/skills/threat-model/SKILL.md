@@ -17,7 +17,7 @@ Pensar como atacante **antes** del fan-out y convertir cada amenaza relevante en
 - Auditoría completa del sistema: esto modela **el change**, no toda la arquitectura.
 
 ## Reglas
-1. **Ubicación y tamaño.** `threat.md` en la carpeta del change (con hub de specs, `<proyecto>-docs/openspec/changes/<PROJ-n>-<slug>/threat.md`), **una página o menos**. Su existencia es gate de tier alto en la etapa PR (§11).
+1. **Ubicación y tamaño.** `threat.md` en la carpeta del change (con hub de specs, `<repo specs>/openspec/changes/<KEY>-<n>-<slug>/threat.md`), **una página o menos**. Su existencia es gate de tier alto en la etapa PR (§11).
 2. **Alcance acotado.** Solo los elementos que el change crea o modifica: procesos, almacenes, flujos de datos y actores, más las fronteras de confianza que cruzan.
 3. **Activos.** Lista lo que vale proteger (datos por clasificación, credenciales, dinero, disponibilidad) enlazando con el bloque de datos de la propuesta.
 4. **Fronteras de confianza** explícitas: dispositivo ↔ API, API ↔ BD, API ↔ tercero, CI ↔ nube. Un diagrama Mermaid de ≤ 10 nodos o una lista.

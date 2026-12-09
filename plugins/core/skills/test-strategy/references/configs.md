@@ -33,7 +33,7 @@ Maestro: `maestro test .maestro --format junit --output reports/junit-maestro.xm
 ## 2. jest-expo + RNTL (front nativo)
 
 ```js
-// jest.config.js (<proyecto>-front)
+// jest.config.js (<repo app>)
 module.exports = {
   preset: 'jest-expo',
   setupFilesAfterEnv: ['<rootDir>/test/setup.ts'],   // arranca el server MSW con handlers tipados con src/api/schema.d.ts
@@ -51,7 +51,7 @@ it('SC-PROJ-12-4 muestra el avance del presupuesto en porcentaje', async () => {
 
 ## 3. Integración NestJS: Testcontainers + Liquibase
 
-El esquema lo aplica Liquibase, como en producción (§29 P3); Prisma nunca migra. El changelog viene del repo `<proyecto>-liquibase` (checkout en CI; la ruta llega por variable).
+El esquema lo aplica Liquibase, como en producción (§29 P3); Prisma nunca migra. El changelog viene del repo `<repo schema>` (checkout en CI; la ruta llega por variable).
 
 ```ts
 // test/support/global-setup.ts (Jest globalSetup)
@@ -118,7 +118,7 @@ Usa dominios reservados (`example.test`, `example.com`) y números de prueba; nu
 ## 6. Seeds de E2E: `changelog-e2e.xml`
 
 ```xml
-<!-- <proyecto>-liquibase/changelog/changelog-e2e.xml: raíz de E2E que incluye al maestro; el maestro de prod NO la incluye (§19) -->
+<!-- <repo schema>/changelog/changelog-e2e.xml: raíz de E2E que incluye al maestro; el maestro de prod NO la incluye (§19) -->
 <databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">

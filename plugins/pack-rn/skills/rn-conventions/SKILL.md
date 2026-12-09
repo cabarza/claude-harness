@@ -9,7 +9,7 @@ description: Usar cuando se crea o modifica la app Expo (React Native + web) - p
 Una sola base de código para Android, iOS y web. Las rutas son finas, la lógica vive en features, el acceso a la API es siempre el cliente generado desde el contrato publicado y cada elemento con el que interactúa un test tiene un `testID` estable.
 
 ## Cuándo
-- Código del repo `front`: `app/**` (rutas), `src/features/**`, `src/shared/**`.
+- Código del repo con rol `app`: `app/**` (rutas), `src/features/**`, `src/shared/**`.
 - Consumir un endpoint nuevo o cambiado, formularios, textos visibles, builds web o Android.
 
 ## Cuándo no
@@ -21,13 +21,13 @@ Una sola base de código para Android, iOS y web. Las rutas son finas, la lógic
 ## Reglas
 1. **expo-router:** archivos en `app/` solo componen pantallas (importan de `src/features/<feature>/`), declaran layout y leen parámetros. Grupos `(auth)`/`(app)` para separar flujos; la redirección por sesión vive en el `_layout.tsx` del grupo.
 2. **Estructura por feature:** `src/features/<feature>/{components,hooks,screens,schemas}`, más `src/shared/` (ui, i18n, utils). Una feature no importa internals de otra; solo lo que exporta su `index.ts`. Gate: lint de imports.
-3. **Cliente API generado** con orval desde el artefacto OpenAPI publicado por `back` (versión fijada en `package.json`/config de orval), en `src/api/generated/`. **Nunca se edita a mano** ni se copia el YAML al repo para retocarlo; si falta algo, se cambia el contrato en `back`. Gate: CI regenera y falla si hay diff.
+3. **Cliente API generado** con orval desde el artefacto OpenAPI publicado por el repo `api` (versión fijada en `package.json`/config de orval), en `src/api/generated/`. **Nunca se edita a mano** ni se copia el YAML al repo para retocarlo; si falta algo, se cambia el contrato en `back`. Gate: CI regenera y falla si hay diff.
 4. **Estado del servidor con TanStack Query** (hooks generados por orval). Sin `fetch` ni `axios` sueltos en componentes; sin copiar datos del servidor a un store global. `queryKey` las genera orval; invalidar tras mutaciones.
 5. **Estado local** con `useState`/`useReducer`; estado global de UI solo si varias features lo comparten, y nunca con datos personales persistidos.
 6. **Formularios** con react-hook-form + zod (`@hookform/resolvers/zod`); el schema refleja los límites del contrato. Errores del servidor (problem+json) se mapean a campos cuando traen `errors`.
 7. **i18n es-CL:** todo texto visible pasa por i18n (i18next + `expo-localization`); claves por feature. Montos con `Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP' })` y fechas con `Intl`/`toLocaleDateString('es-CL')`; nunca formateo manual. Gate: lint de strings literales en JSX si está configurado.
 8. **`testID` estable** en todo elemento que use un E2E: `<feature>.<pantalla>.<elemento>` en kebab-case. En web, react-native-web lo expone como `data-testid` (Playwright `getByTestId`); en Maestro se usa `id:`. Nunca selectores por texto traducido. Gate: los E2E de `e2e-from-spec`.
-9. **Tests:** Jest + React Native Testing Library para lógica y componentes (con MSW/handlers generados por orval para la API); E2E con Playwright sobre el build web y Maestro en Android (sin iOS en CI, U4). Cada test nombra su `SC-PROJ-<n>-<m>`.
+9. **Tests:** Jest + React Native Testing Library para lógica y componentes (con MSW/handlers generados por orval para la API); E2E con Playwright sobre el build web y Maestro en Android (sin iOS en CI, U4). Cada test nombra su `SC-<KEY>-<n>-<m>`.
 10. **Build web:** `npx expo export --platform web` produce el artefacto estático que prueba Playwright y que se despliega. Verifica que compile en cada PR.
 11. **EAS:** el agente nunca ejecuta `eas submit` (deny por hook); `eas build`/`eas update` piden confirmación porque consumen cuota. El APK de Maestro en CI se construye con `expo prebuild` + Gradle.
 12. **Variables `EXPO_PUBLIC_*`** son públicas (van en el bundle): solo URLs y flags no sensibles. Ver mobile-security-privacy.
@@ -88,7 +88,7 @@ Resumen; la completa que carga `/review` está en [references/checklist-revision
 ## Errores comunes
 | Error | Corrección |
 |---|---|
-| Editar un archivo en `src/api/generated/` | Cambiar el contrato en `back` y regenerar |
+| Editar un archivo en `src/api/generated/` | Cambiar el contrato en el repo `api` y regenerar |
 | `useEffect` + `fetch` + `useState` para datos del servidor | Hook de TanStack Query generado |
 | Lógica de negocio dentro de `app/` | Mover a `src/features/<feature>/` |
 | `'$' + monto.toFixed(0)` | `Intl.NumberFormat('es-CL', { currency: 'CLP' })` |

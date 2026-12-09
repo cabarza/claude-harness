@@ -39,7 +39,7 @@ export default function piiRequiresSecurity(doc) {
 }
 ```
 
-Local: `task contract:lint` (o `pnpm contract:lint`) en `<proyecto>-back`.
+Local: `task contract:lint` (o `pnpm contract:lint`) en `<repo api>`.
 
 ## 2. oasdiff: breaking changes
 
@@ -53,7 +53,7 @@ Local: `task contract:diff` del scaffold de `back` (extrae `contracts/openapi.ya
 
 ## 3. Publicación del contrato (§11 etapa 4, §29 P2)
 
-- Solo la CI de `<proyecto>-back` publica, en el merge a `main`, con versión semver.
+- Solo la CI de `<repo api>` publica, en el merge a `main`, con versión semver.
 - El contrato se publica **antes** que los consumidores.
 - El mecanismo concreto (paquete npm privado, asset de release) lo define `ci-pipelines`; el agente no publica nada (los hooks deniegan releases y push de tags).
 
@@ -66,5 +66,5 @@ pnpm api:gen     # scaffold expo: openapi-typescript ./contracts/openapi.json -o
 ```
 
 - Lo generado no se edita a mano; la CI lo regenera y compara (`git diff --exit-code`) para detectar desincronización.
-- Si hacen falta handlers MSW generados para tests de componentes, §19 prevé orval (`mock: true`); es una decisión del repo `front` que no debe duplicar el cliente.
+- Si hacen falta handlers MSW generados para tests de componentes, §19 prevé orval (`mock: true`); es una decisión del repo `app` que no debe duplicar el cliente.
 - La clasificación se propaga como JSDoc (`@pii personal`) para que Semgrep siga la taint (§5). Si el generador no la emite, se añade con un post-proceso del codegen, no a mano.

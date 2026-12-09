@@ -17,7 +17,7 @@ El contrato se escribe y se revisa **antes** que el código, y es la única fuen
 - Detalle de guards, DTOs y pipes de NestJS: `nestjs-conventions` / `nestjs-security`.
 
 ## Reglas
-1. **Ubicación.** Con repos separados (§29), la fuente es `<proyecto>-back/contracts/openapi.yaml` (§29 P2). La CI lo publica como artefacto versionado; front genera su cliente desde ese artefacto, **nunca** desde una copia editada a mano. El contrato se edita en serie, nunca en paralelo (§21).
+1. **Ubicación.** Con repos separados (§29), la fuente es `<repo api>/contracts/openapi.yaml` (§29 P2). La CI lo publica como artefacto versionado; front genera su cliente desde ese artefacto, **nunca** desde una copia editada a mano. El contrato se edita en serie, nunca en paralelo (§21).
 2. **`openapi: 3.1.x`**, schemas en `components/schemas`, `$ref` en vez de copiar. Gate: Spectral (`spectral:oas` + reglas PII del harness).
 3. **`operationId` estable** en camelCase verbo+recurso (`listBudgets`). Renombrarlo es breaking para el cliente generado. Los tests se etiquetan con su operationId (§7).
 4. **`x-change-id: <TICKET>-<slug>`** en toda operación nueva o modificada (trazabilidad §7).

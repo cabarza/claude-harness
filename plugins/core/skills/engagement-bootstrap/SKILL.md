@@ -31,31 +31,38 @@ Primero se descubre, después se propone: el harness **adopta** las convenciones
 11. **Token del agente** fine-grained, solo los repos del engagement, sin `administration`, `secrets` ni `actions:write`; `workflows: write` solo durante el scaffold.
 
 ## Patrón
-Proyecto multirepo de referencia (§29): 5 repos clonados bajo una raíz, `docs` como hub de specs.
+Proyecto multirepo de referencia (§29): repos clonados bajo una raíz, uno de ellos como hub de specs. Nombres, rutas y clave son **los del proyecto real**, descubiertos en el discovery y confirmados por la persona (aquí, de ejemplo).
 
 ```yaml
 # $CLAUDE_CONFIG_DIR/harness/profile.yaml  (copia del repo privado de engagements)
 client: acme
-root: ~/work/acme                   # contiene los 5 clones; fuera de aquí, deny
+root: ~/work/acme                   # contiene los clones; fuera de aquí, deny
 regulated: false                    # confirmar con el cliente: si hay datos financieros reales, true
 git:
   host: github
   remotes:
-    - github.com/<owner>/<proyecto>-*   # docs, back, liquibase, front, landing
+    - github.com/<owner>/*               # todos los repos del proyecto
   protected_branches: [main, develop]
 isolation:
   allow_paths: []
 ci: github-actions
+project:
+  name: Acme
+  key: ACME                         # clave real del tracker (la confirma la persona)
+  repos:                            # nombre real, rol y stack de cada repo descubierto
+    - { name: acme-specs, role: specs,  stack: docs }
+    - { name: acme-api,   role: api,    stack: nest }
+    - { name: acme-db,    role: schema, stack: liquibase }
+    - { name: acme-app,   role: app,    stack: expo }
+    - { name: acme-web,   role: site,   stack: astro }
 tracker:
-  kind: jira
-  key: PROJ
+  type: jira
+  url: https://<sitio>.atlassian.net
 conventions:
   branches: harness                 # feature/<TICKET>-<slug>, hijos --<parte>
-  commits: conventional             # Refs: PROJ-<n>
+  commits: conventional             # Refs: <KEY>-<n>
   package_manager: pnpm
 migrator: liquibase
-specs_hub: <proyecto>-docs/openspec # /propose crea changes aquí (§29 P1)
-contracts: <proyecto>-back/contracts/openapi.yaml   # §29 P2
 model_provider: anthropic-api
 approvers:
   prod: <persona>

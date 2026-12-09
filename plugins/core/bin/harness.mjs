@@ -16,6 +16,7 @@ const COMMANDS = {
   tracker: 'tracker.mjs',
   'ci-logs': 'ci-logs.mjs',
   scaffold: 'scaffold.mjs',
+  project: 'project.mjs',
 };
 
 function usage() {

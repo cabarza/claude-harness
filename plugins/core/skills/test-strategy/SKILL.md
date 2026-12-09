@@ -19,7 +19,7 @@ QA 100 % automático (§19): cada escenario `SC-*` tiene al menos un test **no t
 
 ## Reglas
 1. **El ID SC va en el nombre del test** (`it('SC-PROJ-12-2 rechaza monto 0', …)`) y cada runner emite **JUnit XML**. Gate: `harness spec-coverage` = 100 % en la CI del PR padre; busca el ID en `name`/`classname` de los `<testcase>` y exige al menos uno en verde.
-2. **Con hub de specs, la spec está en otro repo** (§29 P1): `harness spec-coverage --specs <ruta-docs>/openspec/changes/<PROJ-n>-<slug> --reports <dir>`. `--change` busca en `openspec/changes` del repo actual, así que en los repos de código usa `--specs`.
+2. **Con hub de specs, la spec está en otro repo** (§29 P1): `harness spec-coverage --change <KEY>-<n>-<slug> --reports <dir>` toma el repo con rol `specs` del perfil (`harness project specs`). En CI, sin perfil, pasa `--specs <checkout del hub>/openspec`.
 3. **Nivel más bajo que prueba el THEN.** Regla de negocio ⇒ unit; contrato, authz, BD ⇒ integración; recorrido de usuario ⇒ E2E. Un SC de authz (401/403/404) siempre tiene test de integración con dos usuarios.
 4. **Pirámide por stack** (§19, §28 U5):
 
@@ -92,7 +92,7 @@ describe('POST /v1/budgets (createBudget)', () => {
 | Error | Corrección |
 |---|---|
 | ID SC solo en un comentario | Debe ir en el nombre del test (lo lee el JUnit) |
-| `spec-coverage --change PROJ-12-…` en `back` | `--specs <ruta-docs>/openspec/changes/PROJ-12-…` |
+| `spec-coverage --specs` apuntando a una copia local de la spec | Sin `--specs`: usa el repo `specs` del perfil (`harness project specs`) |
 | Mockear el repositorio en un test de integración | Postgres real con Testcontainers |
 | `expect(res.status).toBeDefined()` | Afirmar el valor y el efecto del THEN |
 | Implementer "arregla" el test fijado | Cambiar la spec y volver a correr `test-writer` |

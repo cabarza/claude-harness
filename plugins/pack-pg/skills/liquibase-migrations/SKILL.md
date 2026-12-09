@@ -6,7 +6,7 @@ description: Usar cuando se crea o revisa un changeset de Liquibase o se cambia 
 # Migraciones Liquibase (PostgreSQL)
 
 ## Principio
-El repo `liquibase` es el único dueño del esquema. Cada changeset es inmutable, reversible y se prueba en un Postgres efímero antes de tocar un ambiente real. Los cambios destructivos se hacen en dos releases (expand/contract).
+El repo con rol `schema` es el único dueño del esquema. Cada changeset es inmutable, reversible y se prueba en un Postgres efímero antes de tocar un ambiente real. Los cambios destructivos se hacen en dos releases (expand/contract).
 
 ## Cuándo
 - Crear, modificar o revisar archivos bajo `db/changelog/**` o `*changelog*.{xml,yaml,sql}`.
@@ -21,7 +21,7 @@ El repo `liquibase` es el único dueño del esquema. Cada changeset es inmutable
 ## Reglas
 1. **Nunca edites un changeset ya mergeado.** Corrige con uno nuevo. Gate: `harness triage` marca `liquibase-modificado` (tier alto); el checksum lo detecta `validate`.
 2. **Todo changeset lleva `<rollback>`** explícito (o vacío solo si es un `tag`/no-op justificado en comentario). Gate: triage `liquibase-sin-rollback` + DB-proof (regla 10).
-3. **`id` = `<PROJ-n>-<nn>-<verbo-objeto>`**, `author` = equipo o persona, un cambio lógico por changeset.
+3. **`id` = `<KEY>-<n>-<nn>-<verbo-objeto>`**, `author` = equipo o persona, un cambio lógico por changeset.
 4. **Preconditions** en todo cambio que dependa del estado: `onFail="HALT"` por defecto; `MARK_RAN` solo para objetos que pueden preexistir por diseño.
 5. **Destructivo = expand/contract** (drop, rename, `modifyDataType`, NOT NULL): release N agrega y hace backfill; release N+1, ya sin lectores del objeto viejo, lo elimina. Nunca en un mismo PR. El hook pide confirmación (`ask`) y triage lo sube a tier alto: no lo repitas, cúmplelo.
 6. **NOT NULL en tablas existentes:** `ADD CONSTRAINT … CHECK (col IS NOT NULL) NOT VALID` → `VALIDATE CONSTRAINT` (otro changeset) → `SET NOT NULL` → drop del CHECK. `addColumn` NOT NULL sin `defaultValue` es tier alto (triage `liquibase-not-null`).
@@ -32,7 +32,7 @@ El repo `liquibase` es el único dueño del esquema. Cada changeset es inmutable
 11. **Lint SQL con squawk** sobre la salida de `update-sql` (no sobre el XML). Un hallazgo se corrige o se ignora con justificación en el PR.
 12. **Solo BD local o efímera para el agente.** `liquibase update|rollback|tag|drop-all` contra una URL no local está bloqueado por hook; sin `--url` explícito pide confirmación.
 13. **Deploy:** contenedor one-shot `liquibase tag <release>` + `update --contexts=<env>` antes de levantar `back` (§18). La imagen se fija por digest.
-14. **Secuencia multirepo:** PR `liquibase` mergeado y publicado → en `back`, `prisma db pull` contra una BD migrada → PR `back` con `Refs: PROJ-n`. Todo PR de `liquibase` es tier medio como mínimo (P3).
+14. **Secuencia multirepo:** PR del repo `schema` mergeado y publicado → en el repo `api`, `prisma db pull` contra una BD migrada → PR del repo `api` con `Refs: <KEY>-<n>`. Todo PR de `liquibase` es tier medio como mínimo (P3).
 
 ## Patrón
 Columna nueva clasificada + índice concurrente, ambos reversibles (`db/changelog/changes/PROJ-42.xml`):
@@ -91,7 +91,7 @@ Resumen; la lista completa que carga `/review` está en [references/checklist-re
 | `addColumn` NOT NULL sin default | Nullable → backfill → CHECK `NOT VALID` → `VALIDATE` → `SET NOT NULL` |
 | Seeds de prueba en el maestro de prod | `changelog-e2e.xml` con `context="e2e"` |
 | Columna sin `remarks` | `remarks="<clase>: <descripción>"` |
-| `prisma migrate` en `back` para "arreglar" el esquema | El esquema solo cambia aquí; `back` hace `db pull` |
+| `prisma migrate` en el repo `api` para "arreglar" el esquema | El esquema solo cambia en el repo `schema`; el repo `api` hace `db pull` |
 | Correr `update` desde el runner contra staging | Lo hace el contenedor one-shot del deploy |
 
 ## Referencias

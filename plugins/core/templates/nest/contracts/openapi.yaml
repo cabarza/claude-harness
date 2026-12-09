@@ -3,14 +3,20 @@ info:
   title: @@PROJECT@@ API
   version: 0.1.0
   description: Contrato fuente de @@REPO@@ (contract-first). Cada propiedad lleva x-data-classification.
+  contact:
+    name: Equipo de @@REPO@@
 servers:
   - url: http://localhost:3000
 security:
   - bearerAuth: []
+tags:
+  - name: health
+    description: Estado del servicio
 paths:
   /health:
     get:
       operationId: getHealth
+      description: Responde 200 si el servicio está disponible; 503 con un Problem si una dependencia no responde.
       security: []
       tags: [health]
       responses:
@@ -19,6 +25,11 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Health' }
+        '503':
+          description: Servicio no disponible
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }

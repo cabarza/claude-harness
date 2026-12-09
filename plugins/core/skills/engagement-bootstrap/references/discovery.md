@@ -28,7 +28,7 @@ ls -a | grep -E '^(\.eslintrc.*|eslint\.config\..*|\.prettierrc.*|biome\.json|le
 for t in node pnpm task gh; do command -v $t >/dev/null || echo "falta: $t"; done
 cat .tool-versions ../.tool-versions 2>/dev/null       # asdf/mise: proponer fijar pnpm y task ahí
 
-# Configuración del repo en GitHub (GET: permitido). Esperado: solo squash y borrado de ramas al mergear
+# Configuración del repo en GitHub (GET: permitido). Esperado: squash y merge commit (promoción develop → main), sin rebase, y borrado de ramas al mergear
 gh api "repos/{owner}/{repo}" -q '{squash: .allow_squash_merge, merge: .allow_merge_commit, rebase: .allow_rebase_merge, delete_branch: .delete_branch_on_merge}'
 gh secret list 2>/dev/null                                            # solo nombres: JIRA_*, RELEASE_APP_*
 
@@ -91,6 +91,6 @@ Archivos que genera el agente en la rama de bootstrap:
 
 Los crea una persona (deny para el agente), con el contenido propuesto en el PR:
 - `CODEOWNERS`, `.github/prod-approvers`.
-- Configuración del repo (solo squash, borrado de ramas al mergear: el discovery dice si falta), GitHub App de release, secretos de CI (`JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN` para `tracker-sync`; idealmente de una cuenta de servicio), roles OIDC (`tofu apply`).
+- Configuración del repo (squash para features, merge commit para la promoción `develop` → `main`, sin rebase; borrado de ramas al mergear: el discovery dice si falta), GitHub App de release, secretos de CI (`JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN` para `tracker-sync`; idealmente de una cuenta de servicio), roles OIDC (`tofu apply`).
 
 Orden en un proyecto con repos separados (§29): `specs` → `schema` → `api` → `app` → `site` (roles; los nombres reales salen de `harness project`) (el esquema antes que el back, §29 P3).

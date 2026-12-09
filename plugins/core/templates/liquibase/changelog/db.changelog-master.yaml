@@ -1,5 +1,6 @@
-# Changelog maestro (staging y prod). Un archivo por cambio en changes/; nunca se edita un changeSet ya aplicado.
-# Los seeds de E2E NO se incluyen aquí (§19): viven en changelog-e2e.xml y los incluye db.changelog-e2e.yaml.
+# Changelog maestro (staging y prod). Un archivo NNNN-<slug>.sql ("--liquibase formatted sql") por cambio en changes/;
+# nunca se edita un changeSet ya aplicado. Los seeds de E2E NO se incluyen aquí (§19): viven en seeds/e2e/*.sql
+# y los incluye db.changelog-e2e.yaml.
 databaseChangeLog:
   - includeAll:
       path: changes/

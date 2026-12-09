@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { run, mergePackageJson, render } from '../../plugins/core/scripts/scaffold.mjs';
 import { checkReadme } from '../../plugins/core/scripts/readme-check.mjs';
 import { fakeCtx } from '../helpers/fake-ctx.mjs';
@@ -61,6 +62,40 @@ describe('harness scaffold', () => {
       assert.doesNotMatch(readFileSync(abs, 'utf8'), /^\|-/m, abs);
     }
     assert.match(readFileSync(join(tpl, 'common', '.github', 'pull_request_template.md'), 'utf8'), /^<!-- markdownlint-disable-file MD041 -->/);
+  });
+
+  test('liquibase: SQL formateado, validador con la clave del proyecto e imagen 5.x funcional', async () => {
+    const dest = tmp();
+    const f = fakeCtx(dest, {});
+    assert.equal(await run(['liquibase', '--dest', dest, ...VARS], f.ctx), 0, f.stdout + f.stderr);
+    assert.ok(!walk(join(dest, 'changelog')).some((x) => x.endsWith('.xml')), 'sin XML en changelog/');
+    assert.match(readFileSync(join(dest, 'changelog', 'db.changelog-e2e.yaml'), 'utf8'), /path: seeds\/e2e\//);
+    const docker = readFileSync(join(dest, 'Dockerfile'), 'utf8');
+    assert.match(docker, /lpm add postgresql/);
+    assert.match(docker, /LIQUIBASE_SEARCH_PATH=\/liquibase/);
+    const task = readFileSync(join(dest, 'Taskfile.yml'), 'utf8');
+    assert.doesNotMatch(task, /"'\{\{/, 'sin comillas anidadas');
+    assert.doesNotMatch(task, /^\s*-\s*'?podman /m, 'el motor sale de CTR');
+    assert.match(readFileSync(join(dest, 'scripts', 'check-changesets.mjs'), 'utf8'), /\^PROJ-\\d\+/);
+    const tests = spawnSync(process.execPath, ['--test', 'scripts/'], { cwd: dest, encoding: 'utf8' });
+    assert.equal(tests.status, 0, tests.stdout + tests.stderr);
+    const check = spawnSync(process.execPath, ['scripts/check-changesets.mjs'], { cwd: dest, encoding: 'utf8' });
+    assert.equal(check.status, 0, check.stdout + check.stderr);
+  });
+
+  test('nest/expo/astro: el scaffold sin app no rompe verify y el contrato no arrastra faker', async () => {
+    const tpl = join(import.meta.dirname, '..', '..', 'plugins', 'core', 'templates');
+    for (const t of ['nest', 'expo']) {
+      const task = readFileSync(join(tpl, t, 'Taskfile.yml'), 'utf8');
+      assert.doesNotMatch(task, /^\s*-\s*'?pnpm (lint|test|build)\b/m, `${t}: scripts de la app con --if-present`);
+      assert.match(task, /if \[ -f tsconfig\.json \]/, `${t}: typecheck con guarda`);
+    }
+    assert.doesNotMatch(readFileSync(join(tpl, 'nest', 'package.json'), 'utf8'), /"@redocly\/cli": "\^1\./, '@redocly/cli 1.x arrastra @faker-js/faker vulnerable');
+  });
+
+  test('pr-title no valida la promoción develop → main', () => {
+    const wf = readFileSync(join(import.meta.dirname, '..', '..', 'plugins', 'core', 'templates', 'common', '.github', 'workflows', 'pr-title.yml'), 'utf8');
+    assert.match(wf, /github\.head_ref == 'develop' && github\.base_ref == 'main'/);
   });
 
   test('utilidades', () => {

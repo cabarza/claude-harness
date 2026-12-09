@@ -4,19 +4,22 @@ Toda la lógica vive en el Taskfile y en contenedores fijados por digest; el YAM
 
 ## Estructura del repo `schema` (Liquibase)
 ```
-db/changelog/
-  db.changelog-master.xml   # prod y todos los ambientes: solo DDL y datos de referencia
-  changelog-e2e.xml         # incluye el maestro + seeds con context="e2e"
-  changes/<KEY>-<n>.xml       # un archivo por ticket
-  seeds/e2e/*.xml           # solo los incluye changelog-e2e.xml
+changelog/
+  db.changelog-master.yaml  # prod y todos los ambientes: includeAll de changes/ (solo DDL y datos de referencia)
+  db.changelog-e2e.yaml     # incluye el maestro + includeAll de seeds/e2e/
+  changes/NNNN-<slug>.sql   # SQL formateado, un archivo por cambio
+  seeds/e2e/NNNN-<slug>.sql # solo context:e2e; solo los incluye db.changelog-e2e.yaml
+scripts/check-changesets.mjs  # task check:sql (y sus tests)
+Dockerfile                  # Liquibase 5.x + driver PostgreSQL (lpm) + LIQUIBASE_SEARCH_PATH
 compose.yaml                # Postgres efímero para DB-proof local
-Taskfile.yml
+Taskfile.yml                # CTR: podman si existe, si no docker ($CTR lo fuerza)
 ```
 
 ## Etapas
 | Etapa | Comando Liquibase | Dónde | Notas |
 |---|---|---|---|
-| Validar | `validate` | PR, local | Sintaxis, checksums, ids duplicados |
+| Formato | `task check:sql` | PR, local | Cabecera, `--rollback`, ids, context, `CONCURRENTLY`, clasificación |
+| Validar | `validate` | PR, local | Sintaxis, checksums, ids duplicados (necesita BD: usa la efímera) |
 | Plan | `update-sql --contexts=<env>` | PR | La salida es el SQL que revisa squawk y se adjunta al PR (`task db:plan`) |
 | Lint | `squawk <archivo.sql>` | PR | Sobre la salida de `update-sql` |
 | DB-proof | `update` → `tag` → `rollback --tag` → `update` | PR (Postgres efímero) | Ver abajo |
@@ -32,12 +35,12 @@ En la documentación del acuerdo, "rollback-to-tag" es `rollback --tag=<tag>` en
 3. `update` con la rama del PR.
 4. `rollback --tag=base` y comparar el esquema contra el estado base (p. ej. `pg_dump --schema-only` antes y después, o `diff` de Liquibase).
 5. `update` de nuevo: prueba que el rollback deja la BD re-migrable.
-6. Repetir con `changelog-e2e.xml` y `--contexts=e2e` para validar los seeds.
+6. Repetir con `db.changelog-e2e.yaml` y `--contexts=e2e` para validar los seeds.
 
 ## Reglas de contexts
 - `task db:update` exige `--contexts`; sin él falla (evita que corran seeds por omisión).
 - Ambientes: `dev`, `staging`, `prod`, `e2e`. Los seeds solo con `e2e`.
-- La CI falla si un `insert`/`loadData` no tiene context.
+- La CI (`check:sql`) falla si un `INSERT`/`COPY` no tiene context, o si un seed de `seeds/e2e/` no es `context:e2e`.
 
 ## Deploy (§18)
 En el host, vía `aws ssm send-command` lanzado por el workflow (nunca por el agente):

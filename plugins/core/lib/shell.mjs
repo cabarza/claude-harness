@@ -17,8 +17,49 @@ export function tokenize(input) {
   let hasCur = false;
   let i = 0;
   const push = () => { if (hasCur) { tokens.push({ type: 'word', value: cur }); cur = ''; hasCur = false; } };
+  const pendingHeredocs = [];
   while (i < input.length) {
     const c = input[i];
+    if (c === '<' && input[i + 1] === '<' && input[i + 2] !== '<') {
+      // heredoc: <<[-]DELIM, <<'DELIM', <<"DELIM". El cuerpo se lee al llegar al fin de línea.
+      push();
+      let j = i + 2;
+      const strip = input[j] === '-';
+      if (strip) j++;
+      while (input[j] === ' ' || input[j] === '\t') j++;
+      let delim = ''; let quoted = false;
+      if (input[j] === "'" || input[j] === '"') {
+        const q = input[j]; const end = input.indexOf(q, j + 1);
+        delim = input.slice(j + 1, end === -1 ? input.length : end); quoted = true; j = end === -1 ? input.length : end + 1;
+      } else {
+        while (j < input.length && !/[\s;&|<>()]/.test(input[j])) { if (input[j] !== '\\') delim += input[j]; else quoted = true; j++; }
+      }
+      const tok = { type: 'heredoc', value: '', quoted };
+      tokens.push(tok);
+      pendingHeredocs.push({ tok, delim, strip });
+      i = j; continue;
+    }
+    if (c === '<' && input[i + 1] === '<' && input[i + 2] === '<') { push(); tokens.push({ type: 'redir', value: '<' }); i += 3; continue; }
+    if (c === '\n' && pendingHeredocs.length) {
+      push(); tokens.push({ type: 'op', value: ';' }); i++;
+      while (pendingHeredocs.length) {
+        const h = pendingHeredocs.shift();
+        const body = [];
+        while (i < input.length) {
+          const nl = input.indexOf('\n', i);
+          const line = input.slice(i, nl === -1 ? input.length : nl);
+          i = nl === -1 ? input.length : nl + 1;
+          if ((h.strip ? line.replace(/^\t+/, '') : line) === h.delim) break;
+          body.push(line);
+        }
+        h.tok.value = body.join('\n');
+        if (!h.tok.quoted) {
+          // Heredoc sin comillas: $(...) y `...` se ejecutan al expandirse.
+          for (const m of h.tok.value.matchAll(/\$\(([^()]*)\)|`([^`]*)`/g)) subcommands.push(m[1] ?? m[2]);
+        }
+      }
+      continue;
+    }
     if (c === '\\' && i + 1 < input.length) {
       if (input[i + 1] === '\n') { i += 2; continue; }
       cur += input[i + 1]; hasCur = true; i += 2; continue;
@@ -109,11 +150,12 @@ export function parseCommands(input, depth = 0) {
   if (depth > 4 || typeof input !== 'string') return [];
   const { tokens, subcommands } = tokenize(input);
   const commands = [];
-  let current = { argv: [], env: {}, redirects: [] };
-  const flush = () => { if (current.argv.length || current.redirects.length) commands.push(current); current = { argv: [], env: {}, redirects: [] }; };
+  let current = { argv: [], env: {}, redirects: [], heredocs: [] };
+  const flush = () => { if (current.argv.length || current.redirects.length) commands.push(current); current = { argv: [], env: {}, redirects: [], heredocs: [] }; };
   for (let k = 0; k < tokens.length; k++) {
     const t = tokens[k];
     if (t.type === 'op' && SEPARATORS.has(t.value)) { flush(); continue; }
+    if (t.type === 'heredoc') { current.heredocs.push(t); continue; }
     if (t.type === 'redir') {
       const next = tokens[k + 1];
       if (next && next.type === 'word') { current.redirects.push({ dir: t.value, target: next.value }); k++; }
@@ -139,6 +181,8 @@ export function parseCommands(input, depth = 0) {
     if (SHELLS.has(base)) {
       const ci = rest.findIndex((a) => a === '-c' || /^-[a-z]*c$/.test(a));
       if (ci !== -1 && rest[ci + 1]) out.push(...parseCommands(rest[ci + 1], depth + 1));
+      // `bash <<EOF … EOF`: el cuerpo del heredoc se ejecuta como script.
+      else for (const h of cmd.heredocs ?? []) out.push(...parseCommands(h.value, depth + 1));
     }
     if (base === 'eval' && rest.length) out.push(...parseCommands(rest.join(' '), depth + 1));
   }
@@ -163,7 +207,7 @@ function unwrap(cmd) {
       }
     }
   }
-  return { argv, env, redirects: cmd.redirects };
+  return { argv, env, redirects: cmd.redirects, heredocs: cmd.heredocs ?? [] };
 }
 
 export function basename(p) {

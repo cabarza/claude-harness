@@ -30,7 +30,7 @@ const isLockfile = (p) => /(^|\/)(pnpm-lock\.yaml|package-lock\.json|yarn\.lock|
 const isOpenApi = (p) => any(p, ['**/openapi*.{yaml,yml,json}', '**/swagger*.{yaml,yml,json}']);
 const isAsyncApi = (p) => any(p, ['**/asyncapi*']);
 const isContract = (p) => any(p, ['contracts/**', '**/contracts/**', '**/platform-contracts/**', 'platform-contracts/**']) || p.includes('platform-contracts');
-const isChangelog = (p) => !/\.mdx?$/i.test(p) && (any(p, ['db/changelog/**', '**/db/changelog/**']) || any(p, ['**/changelog*.{xml,yaml,yml,sql}']));
+const isChangelog = (p) => !/\.mdx?$/i.test(p) && (any(p, ['db/changelog/**', '**/db/changelog/**', 'changelog/**', '**/changelog/changes/**']) || any(p, ['**/changelog*.{xml,yaml,yml,sql}']));
 // `*auth*.ts` excluye "author*" para evitar falsos positivos.
 const isAuthPath = (p) => (/\.ts$/.test(p) && /auth(?!or)/i.test(base(p)))
   || any(p, ['**/auth/**', '**/*SecurityConfig*', '**/*.guard.ts', '**/guards/**', '**/*.strategy.ts', '**/strategies/**',

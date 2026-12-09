@@ -62,3 +62,7 @@ describe('integridad de tests (§19)', () => {
   test('allow subir umbral', () => assert.equal(ev('Edit', { file_path: p('vitest.config.ts'), old_string: 'lines: 80', new_string: 'lines: 85' }), null));
   test('allow test nuevo normal', () => assert.equal(ev('Write', { file_path: p('src/otp.test.ts'), content: "it('SC-PROJ-1-3 otp', () => { expect(1).toBe(1); });" }), null));
 });
+
+describe('changesets del scaffold de liquibase', () => {
+  test('ask dropTable en changelog/changes/', () => assert.equal(ev('Write', { file_path: p('changelog/changes/002-drop.yaml'), content: '- changeSet:\n    changes:\n      - dropTable:\n          tableName: x\n' }), 'ask'));
+});

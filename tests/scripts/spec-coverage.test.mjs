@@ -121,3 +121,21 @@ describe('run', () => {
     assert.match(c.stderr, /no hay escenarios/);
   });
 });
+
+describe('spec-coverage con repo hub (§29 P1)', () => {
+  test('--change se resuelve dentro de --specs', async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const root = mkdtempSync(join(tmpdir(), 'hub-'));
+    const hub = join(root, 'docs', 'openspec', 'changes', 'PBK-1-x');
+    mkdirSync(hub, { recursive: true });
+    writeFileSync(join(hub, 'proposal.md'), '- SC-PBK-1-1 WHEN x THEN y\n');
+    mkdirSync(join(root, 'back', 'reports'), { recursive: true });
+    writeFileSync(join(root, 'back', 'reports', 'junit.xml'), '<testsuite><testcase name="SC-PBK-1-1 ok"/></testsuite>');
+    const f = fakeCtx(join(root, 'back'), {});
+    const code = await run(['--specs', '../docs/openspec', '--change', 'PBK-1-x', '--reports', 'reports'], f.ctx);
+    assert.equal(code, 0, f.stdout + f.stderr);
+    rmSync(root, { recursive: true, force: true });
+  });
+});

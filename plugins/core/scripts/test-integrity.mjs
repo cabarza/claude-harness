@@ -11,7 +11,8 @@ Falla (exit 1) si el diff contra la base:
   - añade tests enfocados (.only, fit, fdescribe)
   - desactiva tests (.skip, xit, @Disabled, test.fixme) sin un issue en la misma línea
   - baja umbrales de cobertura o mutation
-  - modifica tests bloqueados en .harness/locked-tests (salvo desbloqueo con cambio de spec)
+  - modifica tests bloqueados en .harness/locked-tests (salvo desbloqueo con cambio de spec:
+    openspec/ en el diff o label "spec-changed" si la spec vive en otro repo)
   - actualiza snapshots sin el label "snapshots-approved" (--labels o HARNESS_LABELS)
 `;
 
@@ -26,7 +27,8 @@ export function analyze({ files, diff, readBase, readHead, labels = [] }) {
   const paths = new Set(files.map((f) => f.path));
   const lockedBase = parseLockList(readBase('.harness/locked-tests'));
   const lockedHead = parseLockList(readHead('.harness/locked-tests'));
-  const specChanged = [...paths].some((p) => /^openspec\//.test(p));
+  // La spec puede vivir en el repo hub (§29 P1): entonces una persona marca el PR con el label `spec-changed`.
+  const specChanged = [...paths].some((p) => /^openspec\//.test(p)) || labels.includes('spec-changed');
 
   for (const f of files) {
     const d = diff[f.path] ?? { added: [], removed: [] };
@@ -48,7 +50,7 @@ export function analyze({ files, diff, readBase, readHead, labels = [] }) {
     }
   }
   if (lockedBase.some((p) => !lockedHead.includes(p)) && !specChanged) {
-    violations.push({ rule: 'desbloqueo-sin-spec', path: '.harness/locked-tests', detail: 'se quitaron tests bloqueados sin cambiar la spec (openspec/)' });
+    violations.push({ rule: 'desbloqueo-sin-spec', path: '.harness/locked-tests', detail: 'se quitaron tests bloqueados sin cambiar la spec (openspec/ o label spec-changed)' });
   }
   return { ok: violations.length === 0, violations };
 }

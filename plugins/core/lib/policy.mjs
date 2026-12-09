@@ -43,7 +43,7 @@ export function sensitiveEditReason(p) {
 
 export function isLiquibaseChangelog(p) {
   const n = norm(p);
-  return /(^|\/)db\/changelog\//.test(n) || /(^|\/)[^/]*changelog[^/]*\.(xml|ya?ml|json|sql)$/i.test(n) && !/CHANGELOG\.md$/.test(n);
+  return /(^|\/)(db\/)?changelog\/(changes\/)?[^/]+\.(xml|ya?ml|json|sql)$/.test(n) || /(^|\/)db\/changelog\//.test(n) || /(^|\/)[^/]*changelog[^/]*\.(xml|ya?ml|json|sql)$/i.test(n) && !/CHANGELOG\.md$/.test(n);
 }
 
 const DESTRUCTIVE_DB = [

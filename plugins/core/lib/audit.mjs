@@ -10,7 +10,7 @@ const EXTERNAL = [
   /\b(npm|pnpm|yarn)\s+publish\b/,
   /\b(docker|podman)\s+(push|login)\b/,
   /\bcurl\b[^\n]*(-X|--request)\s*(POST|PUT|PATCH|DELETE)/,
-  /\bharness\s+tracker\s+(transition|comment|link)\b/,
+  /\bharness(?:\.mjs)?\s+tracker\s+(transition|comment|link)\b/,
   /\beas\s+(build|update|submit)\b/,
 ];
 

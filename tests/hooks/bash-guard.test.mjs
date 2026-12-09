@@ -171,3 +171,45 @@ describe('tests bloqueados (§19)', () => {
   test('el orquestador sí puede', () => assert.equal(decision('harness lock-tests add src/a.test.ts'), null));
   test('un subagente puede listar', () => assert.equal(decision('harness lock-tests list', ctx({ isSubagent: true })), null));
 });
+
+describe('heredocs (falsos positivos y evasión)', () => {
+  const NL = '\n';
+  test('el cuerpo de un heredoc con comillas es texto, no comandos', () => {
+    assert.equal(decision(`cat > a.md <<'EOF'${NL}nunca gh pr merge ni cat .env${NL}EOF${NL}echo ok`), null);
+    assert.equal(decision(`python3 - <<'X'${NL}print("git push origin main")${NL}X${NL}git status`), null);
+  });
+  test('los comandos después del heredoc sí se evalúan', () => {
+    assert.equal(decision(`cat <<-EOF${NL}\tgh pr merge 1${NL}\tEOF${NL}gh pr merge 2`), 'deny');
+  });
+  test('bash <<EOF ejecuta el cuerpo', () => {
+    assert.equal(decision(`bash <<'EOF'${NL}git push origin develop${NL}EOF`), 'deny');
+  });
+  test('$(...) en heredoc sin comillas se evalúa', () => {
+    assert.equal(decision(`cat > a.txt <<EOF${NL}$(gh pr merge 3)${NL}EOF`), 'deny');
+  });
+  test('here-string no ejecuta su contenido', () => {
+    assert.equal(decision('grep x <<< "gh pr merge"'), null);
+  });
+});
+
+describe('gh api: lectura permitida, mutaciones no', () => {
+  test('GET de releases y commits permitido', () => {
+    assert.equal(decision('gh api repos/actions/checkout/releases/latest -q .tag_name'), null);
+    assert.equal(decision('gh api repos/o/r/git/refs/tags/v1'), null);
+  });
+  test('POST/DELETE a releases, refs o merge denegado', () => {
+    assert.equal(decision('gh api -X POST repos/o/r/releases -f tag_name=v1'), 'deny');
+    assert.equal(decision('gh api --method DELETE repos/o/r/git/refs/heads/main'), 'deny');
+    assert.equal(decision('gh api -X PUT repos/o/r/pulls/1/merge'), 'deny');
+  });
+  test('secretos ni siquiera en lectura', () => assert.equal(decision('gh api repos/o/r/actions/secrets'), 'deny'));
+});
+
+describe('prisma solo introspección (§29 P3)', () => {
+  for (const cmd of ['pnpm exec prisma migrate dev', 'npx prisma db push', 'pnpm prisma migrate deploy', 'prisma db execute --file x.sql']) {
+    test(`deny: ${cmd}`, () => assert.equal(decision(cmd), 'deny'));
+  }
+  for (const cmd of ['pnpm exec prisma db pull', 'pnpm exec prisma generate']) {
+    test(`allow: ${cmd}`, () => assert.equal(decision(cmd), null));
+  }
+});

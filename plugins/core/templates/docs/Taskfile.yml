@@ -3,7 +3,7 @@ version: '3'
 tasks:
   lint:
     cmds:
-      - pnpm exec markdownlint-cli2 "**/*.md" "#node_modules"
+      - pnpm exec markdownlint-cli2 "**/*.md" "#node_modules" "#.claude"
   verify:
     cmds:
       - task: lint

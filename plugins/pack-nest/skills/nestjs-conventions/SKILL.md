@@ -89,6 +89,8 @@ Resumen; la completa que carga `/review` está en [references/checklist-revision
 ## Errores comunes
 | Error | Corrección |
 |---|---|
+| Jest no carga `@nestjs/*` 12 ("Must use import to load ES Module") | Son ESM-only: transformarlos con SWC en `jest.config` (`transformIgnorePatterns` que excluya `@nestjs`, `path-to-regexp` y demás ESM). Lo ajusta el orquestador antes de los tests, no el implementer |
+| `pnpm test -- --ci` en scripts o Taskfile | pnpm 10 pasa el `--` y Jest toma `--ci` como patrón ("No tests found", exit 0): `pnpm test --ci` |
 | Devolver el objeto de Prisma tal cual | DTO de respuesta con los campos del contrato |
 | `ValidationPipe` sin `whitelist` | Pipe global con `whitelist` + `forbidNonWhitelisted` + `transform` |
 | `throw new Error()` en un service | Excepción HTTP de Nest o de dominio mapeada en el filtro |

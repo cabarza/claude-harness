@@ -5,7 +5,7 @@
   "packageManager": "pnpm@@@PNPM_VERSION@@",
   "engines": { "node": ">=@@NODE_VERSION@@" },
   "scripts": {
-    "prepare": "lefthook install",
+    "prepare": "lefthook install || echo \"lefthook: sin repo git, hooks no instalados\"",
     "contract:lint": "spectral lint contracts/openapi.yaml",
     "contract:bundle": "redocly bundle contracts/openapi.yaml -o dist/contracts/openapi.json"
   },

@@ -21,7 +21,7 @@ tasks:
       - 'if [ -f tsconfig.json ]; then pnpm exec tsc --noEmit; else echo "sin tsconfig.json: typecheck omitido hasta que exista la app"; fi'
   test:
     cmds:
-      - pnpm run --if-present test -- --ci
+      - pnpm run --if-present test --ci
   verify:
     cmds:
       - task: lint
@@ -32,12 +32,12 @@ tasks:
     cmds:
       - task: lint
       - task: typecheck
-      - 'pnpm run --if-present test -- --ci --changedSince={{.BASE}}'
+      - 'pnpm run --if-present test --ci --changedSince={{.BASE}}'
       - task: integrity
   integrity:
-    desc: Integridad de tests (harness). Si el harness no está instalado se omite; en CI lo exige el workflow.
+    desc: Integridad de tests (harness). En local se omite si el CLI no está; en CI el workflow lo instala y es obligatorio.
     cmds:
-      - 'if command -v harness >/dev/null 2>&1; then harness test-integrity --base {{.BASE}}; else echo "harness no instalado: se omite test-integrity"; fi'
+      - 'if command -v harness >/dev/null 2>&1; then harness test-integrity --base {{.BASE}}; elif [ -n "$CI" ]; then echo "CI sin el CLI harness: test-integrity es obligatorio"; exit 1; else echo "harness no instalado: se omite test-integrity"; fi'
   build:web:
     cmds:
       - pnpm exec expo export --platform web
@@ -55,4 +55,5 @@ tasks:
       - task: lint
       - task: typecheck
       - task: test
+      - task: integrity
       - task: build:web

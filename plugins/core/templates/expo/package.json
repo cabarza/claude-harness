@@ -4,7 +4,7 @@
   "packageManager": "pnpm@@@PNPM_VERSION@@",
   "engines": { "node": ">=@@NODE_VERSION@@" },
   "scripts": {
-    "prepare": "lefthook install",
+    "prepare": "lefthook install || echo \"lefthook: sin repo git, hooks no instalados\"",
     "api:gen": "openapi-typescript ./contracts/openapi.json -o src/api/schema.d.ts",
     "e2e:web": "playwright test"
   },

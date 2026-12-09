@@ -11,8 +11,19 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    env:
+      BASE: origin/${{ github.base_ref || 'develop' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # test-integrity compara contra la rama base
+      - name: CLI harness (test-integrity en CI)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: cabarza/claude-harness
+          ref: v@@HARNESS_VERSION@@
+          path: .harness-cli
+      - run: echo "$GITHUB_WORKSPACE/.harness-cli/plugins/core/bin" >> "$GITHUB_PATH"
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

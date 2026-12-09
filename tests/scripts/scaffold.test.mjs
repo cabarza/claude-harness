@@ -93,6 +93,21 @@ describe('harness scaffold', () => {
     assert.doesNotMatch(readFileSync(join(tpl, 'nest', 'package.json'), 'utf8'), /"@redocly\/cli": "\^1\./, '@redocly/cli 1.x arrastra @faker-js/faker vulnerable');
   });
 
+  test('nest/expo: Jest recibe --ci, test-integrity corre en CI con el CLI fijado y Docker no exige prisma ni git', async () => {
+    const dest = tmp();
+    assert.equal(await run(['nest', '--dest', dest, ...VARS], fakeCtx(dest, {}).ctx), 0);
+    const task = readFileSync(join(dest, 'Taskfile.yml'), 'utf8');
+    assert.doesNotMatch(task, / -- --ci/, 'pnpm 10 reenvía el --: Jest tomaría --ci como patrón');
+    assert.match(task, /^  ci:[\s\S]*- task: integrity/m);
+    const ci = readFileSync(join(dest, '.github', 'workflows', 'ci.yml'), 'utf8');
+    const version = JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', 'plugins', 'core', '.claude-plugin', 'plugin.json'), 'utf8')).version;
+    assert.ok(ci.includes(`ref: v${version}`), 'CLI harness fijado al tag del plugin');
+    assert.match(ci, /fetch-depth: 0/);
+    assert.match(readFileSync(join(dest, 'Dockerfile'), 'utf8'), /if \[ -f prisma\/schema\.prisma \]/);
+    assert.match(readFileSync(join(dest, 'package.json'), 'utf8'), /"prepare": "lefthook install \|\| /);
+    assert.match(readFileSync(join(dest, '.gitignore'), 'utf8'), /^\.claude\/worktrees\/$/m);
+  });
+
   test('pr-title no valida la promoción develop → main', () => {
     const wf = readFileSync(join(import.meta.dirname, '..', '..', 'plugins', 'core', 'templates', 'common', '.github', 'workflows', 'pr-title.yml'), 'utf8');
     assert.match(wf, /github\.head_ref == 'develop' && github\.base_ref == 'main'/);

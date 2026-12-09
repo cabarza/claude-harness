@@ -13,6 +13,9 @@ const COMMANDS = {
   'spec-coverage': 'spec-coverage.mjs',
   'test-integrity': 'test-integrity.mjs',
   'lock-tests': 'lock-tests.mjs',
+  tracker: 'tracker.mjs',
+  'ci-logs': 'ci-logs.mjs',
+  scaffold: 'scaffold.mjs',
 };
 
 function usage() {

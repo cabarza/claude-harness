@@ -4,13 +4,24 @@ Marketplace de plugins de Claude Code para desarrollo SDD multirepo de un Forwar
 
 ## Estado
 
-**Fase 0: guardrails.** El plugin `core` trae hooks deterministas y el CLI `harness`. Skills, agentes, comandos y plantillas de scaffold llegan en el MVP (§12, §23).
+**MVP en curso.** Fase 0 (guardrails) completa. El MVP agrega:
+
+- 21 skills repartidas en `core`, `pack-nest`, `pack-rn`, `pack-react` y `pack-pg`;
+- 6 subagentes y 10 comandos;
+- `harness tracker` (Jira), `harness ci-logs` y `harness scaffold`, con plantillas para los repos nest, expo, liquibase, astro y docs.
+
+El piloto es Acme (§29); su flujo paso a paso está en la [guía §13](docs/GUIA.md).
 
 ## Instalación
 
 ```bash
 claude plugin marketplace add /ruta/a/claude-harness
 claude plugin install core@claude-harness
+# packs según el stack del repo
+claude plugin install pack-nest@claude-harness   # NestJS
+claude plugin install pack-rn@claude-harness     # Expo / React Native
+claude plugin install pack-react@claude-harness  # React web
+claude plugin install pack-pg@claude-harness     # PostgreSQL / Liquibase
 ```
 
 Requisitos: Node ≥ 22.23.4 y git. Para aislar cada cliente, define un perfil en `$CLAUDE_CONFIG_DIR/harness/profile.yaml` o en `HARNESS_PROFILE` (§10):
@@ -56,6 +67,21 @@ El parser de shell hace lo que puede, pero no cubre todos los casos.
 | `harness spec-coverage [--specs] [--reports] [--change]` | 100 % de escenarios `SC-<TICKET>-<n>` con test (§19) |
 | `harness test-integrity [--base] [--labels]` | El diff no debilita tests (§19) |
 | `harness lock-tests list\|add\|remove` | Tests fijados por `test-writer`; solo el orquestador puede usarlo |
+| `harness tracker get\|transition\|comment\|link <KEY>` | Jira sin LLM: lee tickets con PII redactada y los mueve (§20) |
+| `harness ci-logs [--run] [--branch]` | Solo el paso fallido de la CI, truncado y redactado |
+| `harness scaffold <tipo> --dest <dir> --var K=V` | Plantillas del repo (CI, Taskfile, lefthook, release-please, compose…) sin sobrescribir |
+
+## Comandos y subagentes
+
+**Comandos:**
+- `/propose`, `/apply`, `/verify`, `/review`, `/archive`, `/triage` y `/ci-fix`;
+- `/engagement-init`, `/engagement-close` y `/handoff`.
+
+**Subagentes:**
+- autoría: `contract-author`, `test-writer` e `implementer`;
+- revisión: `security-privacy-reviewer`, `db-migration-reviewer` y `pipeline-security-reviewer`.
+
+El detalle de cada uno está en `plugins/core/commands/` y `plugins/core/agents/`. Las reglas para escribir componentes nuevos están en [docs/authoring.md](docs/authoring.md).
 
 ## Desarrollo
 

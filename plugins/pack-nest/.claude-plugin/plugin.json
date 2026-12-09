@@ -1,0 +1,9 @@
+{
+  "name": "pack-nest",
+  "version": "0.1.0",
+  "description": "Skills NestJS: convenciones y seguridad",
+  "license": "MIT",
+  "author": {
+    "name": "FDE"
+  }
+}

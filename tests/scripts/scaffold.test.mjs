@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { run, mergePackageJson, render } from '../../plugins/core/scripts/scaffold.mjs';
 import { checkReadme } from '../../plugins/core/scripts/readme-check.mjs';
 import { fakeCtx } from '../helpers/fake-ctx.mjs';
+import { walk } from '../../plugins/core/scripts/_util.mjs';
 
 const dirs = [];
 after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -23,7 +24,10 @@ describe('harness scaffold', () => {
       }
       const readme = readFileSync(join(dest, 'README.md'), 'utf8');
       assert.ok(checkReadme(readme).ok, JSON.stringify(checkReadme(readme)));
-      assert.match(readFileSync(join(dest, 'package.json'), 'utf8'), /"packageManager": "pnpm@10"/);
+      const pkg = readFileSync(join(dest, 'package.json'), 'utf8');
+      assert.match(pkg, /"packageManager": "pnpm@\d+\.\d+\.\d+"/, 'corepack exige versión exacta');
+      assert.doesNotMatch(pkg, /"markdownlint-cli2": "\^0\.1/, 'markdownlint-cli2 < 0.24 arrastra js-yaml/markdown-it vulnerables');
+      assert.ok(existsSync(join(dest, '.release-please-manifest.json')), 'el manifiesto inicial va en el bootstrap');
     });
   }
 
@@ -49,6 +53,14 @@ describe('harness scaffold', () => {
     assert.equal(await run(['docs', '--dest', dest, ...VARS, '--dry-run'], f.ctx), 0);
     assert.ok(!existsSync(join(dest, 'README.md')));
     assert.equal(await run(['docs', '--dest', dest], fakeCtx(dest, {}).ctx), 2);
+  });
+
+  test('plantillas markdown: separadores de tabla con espacios (MD060) y PR template sin MD041', () => {
+    const tpl = join(import.meta.dirname, '..', '..', 'plugins', 'core', 'templates');
+    for (const abs of walk(tpl).filter((f) => f.endsWith('.md'))) {
+      assert.doesNotMatch(readFileSync(abs, 'utf8'), /^\|-/m, abs);
+    }
+    assert.match(readFileSync(join(tpl, 'common', '.github', 'pull_request_template.md'), 'utf8'), /^<!-- markdownlint-disable-file MD041 -->/);
   });
 
   test('utilidades', () => {

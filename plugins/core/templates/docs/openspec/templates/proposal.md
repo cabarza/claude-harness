@@ -33,7 +33,7 @@
 ## Plan de hijos
 
 | Hijo | Repo / capa | Rutas | Escenarios | Depende de |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `--esquema` | liquibase | `changelog/changes/` | SC-…-1 | — |
 | `--api` | back | `src/<modulo>/` | SC-…-1, SC-…-2 | --esquema |
 | `--app` | front | `app/<ruta>/` | SC-…-2 | --api |

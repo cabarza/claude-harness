@@ -14,7 +14,7 @@
     "@commitlint/config-conventional": "^19.0.0",
     "@playwright/test": "^1.0.0",
     "lefthook": "^1.0.0",
-    "markdownlint-cli2": "^0.17.0",
+    "markdownlint-cli2": "^0.24.2",
     "openapi-typescript": "^7.0.0"
   }
 }

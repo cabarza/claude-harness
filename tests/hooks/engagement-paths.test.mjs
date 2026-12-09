@@ -1,0 +1,32 @@
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { pathAllowed, projectSlug } from '../../plugins/core/lib/engagement.mjs';
+
+// Aislamiento por engagement (§10). Con CLAUDE_CONFIG_DIR propio del cliente todo ese dir ya está permitido;
+// sin él, ~/.claude es compartido: solo se permite la memoria de Claude Code del propio engagement.
+const root = '/work/acme';
+const profile = { active: true, root, allowPaths: [] };
+const env = {};
+const mem = (dir) => join(process.env.HOME, '.claude', 'projects', projectSlug(dir), 'memory', 'nota.md');
+
+describe('pathAllowed: memoria de Claude Code', () => {
+  test('slug igual al que usa Claude Code', () => {
+    assert.equal(projectSlug('/home/x/Datos/claude-harness'), '-home-x-Datos-claude-harness');
+  });
+
+  test('permite la memoria de la raíz y del cwd dentro de la raíz', () => {
+    assert.ok(pathAllowed(mem(root), profile, env, root));
+    assert.ok(pathAllowed(mem('/work/acme/repo'), profile, env, '/work/acme/repo'));
+  });
+
+  test('bloquea la memoria de otro engagement y el resto del config dir del proyecto', () => {
+    assert.ok(!pathAllowed(mem('/work/otro'), profile, env, '/work/acme/repo'));
+    assert.ok(!pathAllowed(mem('/work/otro'), profile, env, '/work/otro'), 'un cwd fuera de la raíz no habilita su memoria');
+    assert.ok(!pathAllowed(join(process.env.HOME, '.claude', 'projects', projectSlug(root), 'sesion.jsonl'), profile, env, root));
+  });
+
+  test('con CLAUDE_CONFIG_DIR la memoria vive bajo ese dir', () => {
+    assert.ok(pathAllowed(join('/cfg', 'projects', projectSlug(root), 'memory', 'MEMORY.md'), profile, { CLAUDE_CONFIG_DIR: '/cfg' }, root));
+  });
+});

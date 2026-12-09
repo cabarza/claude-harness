@@ -31,24 +31,24 @@ Un E2E es la traducción literal de un escenario `SC-*`: GIVEN prepara datos ví
 12. **Tests fijados:** los E2E de `test-writer` se fijan con `harness lock-tests` como cualquier otro test; el implementer no los edita (hook PreToolUse).
 
 ## Patrón
-`e2e/savings-goals.spec.ts` (Playwright sobre el build web de Expo):
+`e2e/budgets.spec.ts` (Playwright sobre el build web de Expo):
 
 ```ts
 import { test, expect } from '@playwright/test';
-import { createUserWithGoal, loginAs } from './support/api';   // GIVEN vía API, datos sintéticos
+import { createUserWithBudget, loginAs } from './support/api';   // GIVEN vía API, datos sintéticos
 
-test.describe('Metas de ahorro', () => {
-  test('SC-PROJ-12-4 la pantalla Metas muestra el avance en porcentaje', async ({ page, request }) => {
-    const user = await test.step('GIVEN un titular con meta 100000 y ahorro 45000', () =>
-      createUserWithGoal(request, { goal: 100_000, saved: 45_000 }));
+test.describe('Presupuestos', () => {
+  test('SC-PROJ-12-4 la pantalla Presupuesto muestra el avance en porcentaje', async ({ page, request }) => {
+    const user = await test.step('GIVEN un titular con presupuesto 100000 y gasto 45000', () =>
+      createUserWithBudget(request, { budget: 100_000, spent: 45_000 }));
 
-    await test.step('WHEN abre la pestaña Metas', async () => {
+    await test.step('WHEN abre la pestaña Presupuesto', async () => {
       await loginAs(page, user);                                    // sesión por API + storageState
-      await page.getByRole('tab', { name: 'Metas' }).click();       // rol + nombre accesible
+      await page.getByRole('tab', { name: 'Presupuesto' }).click();       // rol + nombre accesible
     });
 
     await test.step('THEN ve 45 % de avance', async () => {
-      const progress = page.getByTestId('goal-progress');           // testID de RN ⇒ data-testid
+      const progress = page.getByTestId('budget-progress');           // testID de RN ⇒ data-testid
       await expect(progress).toHaveAttribute('aria-valuenow', '45'); // auto-wait, sin sleeps
       await expect(page.getByText('45 %')).toBeVisible();
     });

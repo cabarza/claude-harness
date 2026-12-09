@@ -780,27 +780,27 @@ Mandan sobre las Partes I y II.
 - **Clientes con plan de pago:** si el repo de un cliente FDE tiene plan de pago, se usan sus rulesets.
 - **Datos regulados:** si el perfil marca `regulated: true` y el repo es privado Free, se requiere un waiver explícito del cliente.
 
-## 29. Piloto Acme (decisiones del 2026-12-08)
-Mandan sobre las Partes I y II para el piloto. El proyecto es Acme: tracker Jira `PROJ`, 5 repos en `github.com/cabarza/acme-*` y backlog en `acme-docs/backlog`.
+## 29. Perfil de referencia: multirepo con hub de specs (decisiones del 2026-12-08)
+Mandan sobre las Partes I y II cuando un proyecto separa sus responsabilidades en varios repos. `<proyecto>` es el prefijo de los repos y `PROJ` la clave del tracker.
 
-| Repo | Responsabilidad | Stack | Pack |
+| Repo | Responsabilidad | Stack de referencia | Pack |
 |---|---|---|---|
-| `acme-docs` | **Hub de specs**: changes OpenSpec (`SC-PROJ-<n>-<m>`), ADRs, runbooks, negocio y arquitectura | Markdown | core |
-| `acme-back` | API y dueño del contrato OpenAPI, publicado como artefacto | NestJS + Prisma (solo introspección) | core, pack-nest |
-| `acme-liquibase` | Único dueño del esquema | Liquibase 5.x Community | core, pack-pg |
-| `acme-front` | App móvil y web | Expo (RN + web) | core, pack-rn, pack-react |
-| `acme-landing` | Sitio público | Astro | core (solo estándares) |
+| `<proyecto>-docs` | **Hub de specs**: changes OpenSpec (`SC-PROJ-<n>-<m>`), ADRs, runbooks, negocio y arquitectura | Markdown | core |
+| `<proyecto>-back` | API y dueño del contrato OpenAPI, publicado como artefacto | NestJS + Prisma (solo introspección) | core, pack-nest |
+| `<proyecto>-liquibase` | Único dueño del esquema | Liquibase 5.x Community | core, pack-pg |
+| `<proyecto>-front` | App móvil y web | Expo (RN + web) | core, pack-rn, pack-react |
+| `<proyecto>-landing` | Sitio público | Astro (u otro generador estático) | core (solo estándares) |
 
 | # | Decisión | Efecto |
 |---|---|---|
-| P1 | `docs` es el hub de specs | `/propose` crea el change en `docs/openspec/changes/<PROJ-n>-<slug>/`. Los PRs de los repos de código lo referencian con `Refs: PROJ-n`. `harness spec-coverage --specs <ruta a docs>/openspec` en local y, en CI, con checkout de `docs` |
+| P1 | `docs` es el hub de specs | `/propose` crea el change en `<proyecto>-docs/openspec/changes/<PROJ-n>-<slug>/`. Los PRs de los repos de código lo referencian con `Refs: PROJ-n`. `harness spec-coverage --specs <ruta al hub>/openspec --change <id>` en local y, en CI, con checkout del hub. Un test bloqueado se desbloquea con el label `spec-changed`, porque la spec no está en el mismo diff |
 | P2 | Contrato en `back` | `back/contracts/openapi.yaml` es la fuente. La CI lo publica como artefacto versionado y `front` genera su cliente desde el artefacto, nunca desde una copia editada a mano |
-| P3 | Liquibase en repo propio | Un cambio de esquema hace primero su PR en `liquibase` y después va el de `back`. Prisma usa `db pull` contra una BD migrada por Liquibase y nunca migra. En el deploy, Liquibase corre antes que `back`. Todo PR de `liquibase` es como mínimo de tier medio |
+| P3 | Esquema en repo propio | Un cambio de esquema hace primero su PR en `liquibase` y después va el de `back`. Prisma usa `db pull` contra una BD migrada por Liquibase y nunca migra (`prisma migrate` está bloqueado). En el deploy, Liquibase corre antes que `back`. Todo PR del repo de esquema es como mínimo de tier medio |
 | P4 | Front Expo | Las E2E son Playwright sobre el build web y Maestro en Android, sin iOS (U4). `react-conventions` y `responsive-ui` aplican a la parte web |
-| P5 | Landing Astro | Solo estándares comunes (README, commits, semver, CI). Sin skill específica: es tier bajo salvo formularios o analytics |
-| P6 | Flujo de desarrollo | El E02-02 del backlog se cubre con `docs/GUIA.md`, adaptada a PROJ |
-| P7 | **`claude-harness` pasa a ser público** | La CI de cada repo instala el CLI con `pnpm dlx github:cabarza/claude-harness#v<x.y.z>`, fijado por tag. Así `test-integrity` y `spec-coverage` corren como checks en la CI y quitar el plugin no rompe nada. El repo no debe contener secretos, datos de clientes ni detalles internos de los engagements |
-| P8 | **Token de release: GitHub App propia** | App gratuita, instalada en los 5 repos, con permisos `contents: write` y `pull_requests: write`. release-please y el PR de promoción usan un token de corta duración de la App (`actions/create-github-app-token`), para que el tag `v*` dispare `cd-staging`. Una persona guarda la llave privada como secreto (`RELEASE_APP_ID`, `RELEASE_APP_PRIVATE_KEY`) |
-| P9 | **Datos financieros = `sensitive`** | Montos, aportes y movimientos de ahorro se clasifican `sensitive` (Ley 21.719, situación socioeconómica) hasta que haya una opinión legal. Consecuencias: cifrado de campo o en reposo, nunca en logs, URLs ni storage del cliente, y tier alto en los cambios que los exponen. Bajar la clasificación requiere un ADR |
-| P10 | **El esquema llega al back por la imagen de migraciones** | `liquibase` publica en GHCR la imagen `acme-liquibase:<versión>`, fijada por digest. Los tests de integración del back la ejecutan con Testcontainers sobre Postgres antes de los tests, y es la misma imagen del deploy. No hay checkout entre repos |
+| P5 | Landing estática | Solo estándares comunes (README, commits, semver, CI). Sin skill específica: es tier bajo salvo formularios o analytics |
+| P6 | Flujo de desarrollo | El documento de flujo del proyecto es `docs/GUIA.md`; el hub solo enlaza o adapta la §13 |
+| P7 | **`claude-harness` es público** | La CI de cada repo instala el CLI con `pnpm dlx github:<owner>/claude-harness#v<x.y.z>`, fijado por tag. Así `test-integrity` y `spec-coverage` corren como checks en la CI y quitar el plugin no rompe nada. El repo no contiene secretos, datos de clientes ni detalles de proyectos concretos |
+| P8 | **Token de release: GitHub App propia** | App gratuita, instalada en los repos del proyecto, con `contents: write` y `pull_requests: write`. release-please y el PR de promoción usan un token de corta duración de la App (`actions/create-github-app-token`), para que el tag `v*` dispare `cd-staging`. Una persona guarda la llave privada como secreto (`RELEASE_APP_ID`, `RELEASE_APP_PRIVATE_KEY`) |
+| P9 | **Datos financieros de personas = `sensitive`** | Montos, saldos, aportes y movimientos de una persona se clasifican `sensitive` por defecto (en Chile, Ley 21.719: situación socioeconómica) hasta que haya una opinión legal. Consecuencias: cifrado de campo o en reposo, nunca en logs, URLs ni storage del cliente, y tier alto en los cambios que los exponen. Bajar la clasificación requiere un ADR |
+| P10 | **El esquema llega al back por la imagen de migraciones** | `liquibase` publica en GHCR la imagen `<proyecto>-liquibase:<versión>`, fijada por digest. Los tests de integración del back la ejecutan con Testcontainers sobre Postgres antes de los tests, y es la misma imagen del deploy. No hay checkout entre repos |
 | P11 | **Codegen del front: `openapi-typescript`** | Los tipos se generan desde el artefacto OpenAPI del back. orval queda como opción si se necesitan mocks de MSW generados |

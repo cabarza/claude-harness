@@ -10,7 +10,7 @@ Marketplace de plugins de Claude Code para desarrollo SDD multirepo de un Forwar
 - 6 subagentes y 10 comandos;
 - `harness tracker` (Jira), `harness ci-logs` y `harness scaffold`, con plantillas para los repos nest, expo, liquibase, astro y docs.
 
-El piloto es Acme (§29); su flujo paso a paso está en la [guía §13](docs/GUIA.md).
+El perfil de referencia multirepo (§29) y su flujo paso a paso están en la [guía §13](docs/GUIA.md).
 
 ## Instalación
 

@@ -31,17 +31,17 @@ Primero se descubre, después se propone: el harness **adopta** las convenciones
 11. **Token del agente** fine-grained, solo los repos del engagement, sin `administration`, `secrets` ni `actions:write`; `workflows: write` solo durante el scaffold.
 
 ## Patrón
-Piloto Acme (§29): 5 repos clonados bajo una raíz, `docs` como hub de specs.
+Proyecto multirepo de referencia (§29): 5 repos clonados bajo una raíz, `docs` como hub de specs.
 
 ```yaml
 # $CLAUDE_CONFIG_DIR/harness/profile.yaml  (copia del repo privado de engagements)
 client: acme
-root: ~/work/acme              # contiene los 5 clones; fuera de aquí, deny
+root: ~/work/acme                   # contiene los 5 clones; fuera de aquí, deny
 regulated: false                    # confirmar con el cliente: si hay datos financieros reales, true
 git:
   host: github
   remotes:
-    - github.com/<owner>/acme-*   # docs, back, liquibase, front, landing
+    - github.com/<owner>/<proyecto>-*   # docs, back, liquibase, front, landing
   protected_branches: [main, develop]
 isolation:
   allow_paths: []
@@ -54,8 +54,8 @@ conventions:
   commits: conventional             # Refs: PROJ-<n>
   package_manager: pnpm
 migrator: liquibase
-specs_hub: acme-docs/openspec # /propose crea changes aquí (§29 P1)
-contracts: acme-back/contracts/openapi.yaml   # §29 P2
+specs_hub: <proyecto>-docs/openspec # /propose crea changes aquí (§29 P1)
+contracts: <proyecto>-back/contracts/openapi.yaml   # §29 P2
 model_provider: anthropic-api
 approvers:
   prod: <persona>

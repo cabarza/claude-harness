@@ -34,35 +34,35 @@ Una sola base de código para Android, iOS y web. Las rutas son finas, la lógic
 13. **pnpm** como gestor; dependencias nativas con `npx expo install` para versiones compatibles con el SDK.
 
 ## Patrón
-Pantalla con query generada, estados de carga/error, montos es-CL y `testID` (`src/features/goals/screens/GoalListScreen.tsx`):
+Pantalla con query generada, estados de carga/error, montos es-CL y `testID` (`src/features/budgets/screens/BudgetListScreen.tsx`):
 ```tsx
 import { FlatList, Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 // Generado por orval (no editar) con un mutator propio que devuelve el body ya tipado.
-import { useListSavingsGoals } from '@/api/generated/goals';
+import { useListBudgets } from '@/api/generated/budgets';
 import { ErrorState, LoadingState } from '@/shared/ui';
 
 const clp = new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP' });
 
-export function GoalListScreen() {
-  const { t } = useTranslation('goals');
-  const { data, isPending, isError, refetch } = useListSavingsGoals({ limit: 20 });
+export function BudgetListScreen() {
+  const { t } = useTranslation('budgets');
+  const { data, isPending, isError, refetch } = useListBudgets({ limit: 20 });
 
-  if (isPending) return <LoadingState testID="goals.list.loading" />;
-  if (isError) return <ErrorState testID="goals.list.error" onRetry={refetch} />; // sin mostrar detalle técnico
+  if (isPending) return <LoadingState testID="budgets.list.loading" />;
+  if (isError) return <ErrorState testID="budgets.list.error" onRetry={refetch} />; // sin mostrar detalle técnico
 
   return (
     <FlatList
-      testID="goals.list"
+      testID="budgets.list"
       data={data.items}
       keyExtractor={(g) => g.id}
-      ListEmptyComponent={<Text testID="goals.list.empty">{t('empty')}</Text>}
+      ListEmptyComponent={<Text testID="budgets.list.empty">{t('empty')}</Text>}
       renderItem={({ item }) => (
         <Pressable
-          testID={`goals.list.item-${item.id}`}
+          testID={`budgets.list.item-${item.id}`}
           accessibilityRole="button"
-          onPress={() => router.push(`/goals/${item.id}`)}
+          onPress={() => router.push(`/budgets/${item.id}`)}
         >
           <View>
             <Text>{item.name}</Text>
@@ -74,7 +74,7 @@ export function GoalListScreen() {
   );
 }
 ```
-La ruta `app/(app)/goals/index.tsx` solo hace `export { GoalListScreen as default } from '@/features/goals/screens/GoalListScreen';`.
+La ruta `app/(app)/budgets/index.tsx` solo hace `export { BudgetListScreen as default } from '@/features/budgets/screens/BudgetListScreen';`.
 
 ## Checklist de revisión
 Resumen; la completa que carga `/review` está en [references/checklist-revision-movil.md](references/checklist-revision-movil.md).
@@ -92,7 +92,7 @@ Resumen; la completa que carga `/review` está en [references/checklist-revision
 | `useEffect` + `fetch` + `useState` para datos del servidor | Hook de TanStack Query generado |
 | Lógica de negocio dentro de `app/` | Mover a `src/features/<feature>/` |
 | `'$' + monto.toFixed(0)` | `Intl.NumberFormat('es-CL', { currency: 'CLP' })` |
-| Playwright con `getByText('Guardar')` | `getByTestId('goals.form.submit')` |
+| Playwright con `getByText('Guardar')` | `getByTestId('budgets.form.submit')` |
 | `eas build` para correr Maestro en CI | `expo prebuild` + Gradle |
 
 ## Referencias

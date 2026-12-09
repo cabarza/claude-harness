@@ -1,6 +1,6 @@
 # Plantilla del change OpenSpec
 
-Estructura de `openspec/changes/<TICKET>-<slug>/` (en Acme, dentro de `acme-docs`, §29 P1):
+Estructura de `openspec/changes/<TICKET>-<slug>/` (con hub de specs, dentro de `<proyecto>-docs`, §29 P1):
 
 ```
 <TICKET>-<slug>/
@@ -12,7 +12,7 @@ Estructura de `openspec/changes/<TICKET>-<slug>/` (en Acme, dentro de `acme-docs
         └── spec.md      # delta: ADDED / MODIFIED / REMOVED Requirements con escenarios SC-*
 ```
 
-El scaffold de `acme-docs` copia `plugins/core/templates/docs/openspec/templates/proposal.md`: si cambias esta plantilla, mantén ambas alineadas.
+El scaffold del repo hub copia `plugins/core/templates/docs/openspec/templates/proposal.md`: si cambias esta plantilla, mantén ambas alineadas.
 
 `harness spec-coverage` lee todos los `*.md` del change (excluye `archive/`), así que los IDs que aparezcan en `proposal.md` y en `spec.md` deben ser los mismos.
 

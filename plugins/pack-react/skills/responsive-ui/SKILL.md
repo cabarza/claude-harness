@@ -32,7 +32,7 @@ Se diseña primero para el teléfono más angosto y se amplía con tokens y brea
 11. **Verificación:** Playwright sobre el build web en al menos 3 viewports (360×800, 768×1024, 1280×800) con axe y `toHaveScreenshot`. Gate (§19): axe sin hallazgos *serious* ni *critical* en la CI del PR; regresión visual en tier medio+; Maestro Android para nativo.
 
 ## Patrón
-Test Playwright multi-viewport con axe (`e2e/goals.a11y.spec.ts`):
+Test Playwright multi-viewport con axe (`e2e/budgets.a11y.spec.ts`):
 ```ts
 import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
@@ -44,12 +44,12 @@ const viewports = [
 ] as const;
 
 for (const vp of viewports) {
-  test.describe(`goals list @${vp.name}`, () => {
+  test.describe(`budgets list @${vp.name}`, () => {
     test.use({ viewport: { width: vp.width, height: vp.height } });
 
-    test(`SC-PROJ-12-3 lista de metas accesible (${vp.name})`, async ({ page }) => {
-      await page.goto('/goals'); // datos creados vía API en el fixture, nunca reales
-      await expect(page.getByTestId('goals.list')).toBeVisible();
+    test(`SC-PROJ-12-3 lista de presupuestos accesible (${vp.name})`, async ({ page }) => {
+      await page.goto('/budgets'); // datos creados vía API en el fixture, nunca reales
+      await expect(page.getByTestId('budgets.list')).toBeVisible();
 
       const { violations } = await new AxeBuilder({ page })
         .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
@@ -58,7 +58,7 @@ for (const vp of viewports) {
       const blocking = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
       expect(blocking.map((v) => `${v.id}: ${v.nodes.length} nodos`)).toEqual([]);
 
-      await expect(page).toHaveScreenshot(`goals-list-${vp.name}.png`, { fullPage: true });
+      await expect(page).toHaveScreenshot(`budgets-list-${vp.name}.png`, { fullPage: true });
     });
   });
 }

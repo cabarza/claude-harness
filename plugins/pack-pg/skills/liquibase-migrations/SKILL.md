@@ -44,27 +44,27 @@ Columna nueva clasificada + índice concurrente, ambos reversibles (`db/changelo
       http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
 
   <!-- Expand: columna nullable, sin bloqueo largo. -->
-  <changeSet id="PROJ-42-01-add-goal-currency" author="team-back" labels="PROJ-42">
+  <changeSet id="PROJ-42-01-add-budget-currency" author="team-back" labels="PROJ-42">
     <preConditions onFail="HALT">
-      <tableExists tableName="savings_goal"/>
-      <not><columnExists tableName="savings_goal" columnName="currency"/></not>
+      <tableExists tableName="budget"/>
+      <not><columnExists tableName="budget" columnName="currency"/></not>
     </preConditions>
-    <addColumn tableName="savings_goal">
+    <addColumn tableName="budget">
       <column name="currency" type="varchar(3)"
-              remarks="internal: código ISO 4217 de la meta"/>
+              remarks="internal: código ISO 4217 del presupuesto"/>
     </addColumn>
     <rollback>
-      <dropColumn tableName="savings_goal" columnName="currency"/>
+      <dropColumn tableName="budget" columnName="currency"/>
     </rollback>
   </changeSet>
 
   <!-- Índice concurrente: fuera de transacción y solo uno por changeset. -->
-  <changeSet id="PROJ-42-02-idx-goal-owner" author="team-back"
+  <changeSet id="PROJ-42-02-idx-budget-owner" author="team-back"
              labels="PROJ-42" runInTransaction="false">
-    <sql>CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_savings_goal_owner_id
-         ON savings_goal (owner_id);</sql>
+    <sql>CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_budget_owner_id
+         ON budget (owner_id);</sql>
     <rollback>
-      <sql>DROP INDEX CONCURRENTLY IF EXISTS idx_savings_goal_owner_id;</sql>
+      <sql>DROP INDEX CONCURRENTLY IF EXISTS idx_budget_owner_id;</sql>
     </rollback>
   </changeSet>
 </databaseChangeLog>

@@ -193,8 +193,8 @@ develop ──► feature/PROJ-123-login-otp            (padre, efímera)
 - [ ] README con las secciones estándar (`harness readme-check`).
 - [ ] Cada criterio de aceptación tiene su `SC-*` y su test en verde.
 
-## 13. Piloto Acme (PROJ) paso a paso
-Decisiones del piloto: §29 del acuerdo. `acme-docs` es el hub de specs, el contrato vive en `back` y el esquema en `liquibase`.
+## 13. Ejemplo: proyecto multirepo con hub de specs
+Decisiones de referencia: §29 del acuerdo. `<proyecto>-docs` es el hub de specs, el contrato vive en `back` y el esquema en `liquibase`. En los ejemplos, `PROJ` es la clave del tracker y `<proyecto>` el prefijo de los repos.
 
 **Una vez:**
 1. Instala el marketplace y los plugins:
@@ -206,15 +206,15 @@ Decisiones del piloto: §29 del acuerdo. `acme-docs` es el hub de specs, el cont
    claude plugin install pack-react@claude-harness
    claude plugin install pack-pg@claude-harness
    ```
-2. Configura el perfil `~/engagements/acme/profile.yaml`, con la sección `tracker` (`type: jira`, `url`, `project: PROJ`), y el alias `claude-acme`.
+2. Configura el perfil `~/engagements/<proyecto>/profile.yaml`, con la sección `tracker` (`type: jira`, `url`, `project: PROJ`), y un alias, por ejemplo `alias claude-proj='HARNESS_PROFILE=~/engagements/<proyecto>/profile.yaml claude'`.
 3. Crea `~/.claude/harness/secrets/jira.json` con `{"email": "...", "token": "<API token de Atlassian>"}`. Lo creas tú; el agente no puede leerlo.
 4. Comprueba la conexión con Jira: `harness tracker get PROJ-1`.
 
-**Scaffold de cada repo** (tickets E02–E05 del backlog). Desde la sesión `claude-acme`, en una rama `feature/PROJ-<n>-harness-bootstrap`:
+**Scaffold de cada repo.** Desde la sesión con el perfil activo, en una rama `feature/PROJ-<n>-harness-bootstrap`:
 
 | Repo | Comando |
 |---|---|
-| docs | `harness scaffold docs --dest . --var PROJECT=Acme --var REPO=acme-docs --var TICKET_KEY=PROJ --var DESCRIPTION="..."` |
+| docs | `harness scaffold docs --dest . --var PROJECT=<Nombre> --var REPO=<proyecto>-docs --var TICKET_KEY=PROJ --var DESCRIPTION="..."` |
 | liquibase | `harness scaffold liquibase …` |
 | back | `harness scaffold nest …` después de `nest new` |
 | front | `harness scaffold expo …` después de `create-expo-app` |
@@ -223,7 +223,7 @@ Decisiones del piloto: §29 del acuerdo. `acme-docs` es el hub de specs, el cont
 El scaffold no pisa archivos existentes: solo fusiona `package.json`. Revisa el diff y abre el PR hacia `develop`.
 
 **Cada feature:**
-1. `/propose PROJ-<n>`: crea la propuesta en `acme-docs` y las ramas padre en los repos afectados.
+1. `/propose PROJ-<n>`: crea la propuesta en `<proyecto>-docs` y las ramas padre en los repos afectados.
 2. Apruebas la propuesta.
 3. `/apply PROJ-<n>`: corre las oleadas en orden `liquibase` → `back` → `front`. Cada hijo abre su PR al padre y tú los mergeas.
 4. `/review`: abre el PR padre → `develop` y mueve el ticket a In Review.

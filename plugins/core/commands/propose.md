@@ -9,7 +9,7 @@ Prepara el change del ticket `$ARGUMENTS`. Usa la skill `change-proposal`. Si el
 2. **Ramas.**
    - En cada repo de código afectado, crea la rama padre `feature/<TICKET>-<slug>` desde `develop` actualizado (`git pull --ff-only`). El slug va en kebab-case, de 5 palabras o menos.
    - Valida el nombre con `harness branch-check --branch <rama> --base develop`.
-   - En el repo hub de specs (Acme: `acme-docs`) usa la misma rama.
+   - En el repo hub de specs (si existe, p. ej. `<proyecto>-docs`) usa la misma rama.
 3. **Propuesta.** Escribe `openspec/changes/<TICKET>-<slug>/proposal.md` en el hub, en 1 página o menos. Debe incluir:
    - problema y alcance;
    - escenarios WHEN/THEN con ID `SC-<TICKET>-<n>`;

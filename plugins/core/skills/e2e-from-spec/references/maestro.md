@@ -36,46 +36,46 @@ El JUnit queda donde lo busca `harness spec-coverage` (`reports/**/*.xml`).
 - Sin esperas fijas: `extendedWaitUntil` con condición y timeout como tope, nunca como espera.
 
 ```yaml
-# .maestro/SC-PROJ-12-4-goal-progress.yaml
+# .maestro/SC-PROJ-12-4-budget-progress.yaml
 appId: com.example.acme          # appId de la variante e2e
-name: SC-PROJ-12-4 la pantalla Metas muestra el avance en porcentaje
-tags: [goals]
+name: SC-PROJ-12-4 la pantalla Presupuesto muestra el avance en porcentaje
+tags: [budgets]
 env:
   API_URL: http://10.0.2.2:3000
 ---
-# GIVEN un titular con meta 100000 y ahorro 45000 (datos sintéticos vía API)
+# GIVEN un titular con presupuesto 100000 y gasto 45000 (datos sintéticos vía API)
 - runScript:
-    file: scripts/create-user-with-goal.js
-    env: { GOAL: "100000", SAVED: "45000" }
+    file: scripts/create-user-with-budget.js
+    env: { BUDGET: "100000", SPENT: "45000" }
 - launchApp:
     clearState: true
-# WHEN inicia sesión y abre la pestaña Metas
+# WHEN inicia sesión y abre la pestaña Presupuesto
 - tapOn: { id: "login-email" }
 - inputText: ${output.user.email}
 - tapOn: { id: "login-password" }
 - inputText: ${output.user.password}
 - tapOn: { id: "login-submit" }
-- tapOn: { id: "tab-goals" }
+- tapOn: { id: "tab-budgets" }
 # THEN ve 45 % de avance
 - extendedWaitUntil:
-    visible: { id: "goal-progress" }
+    visible: { id: "budget-progress" }
     timeout: 10000
 - assertVisible: "45 %"
 ```
 
 ```js
-// .maestro/scripts/create-user-with-goal.js (Maestro JS: objeto http y output)
+// .maestro/scripts/create-user-with-budget.js (Maestro JS: objeto http y output)
 const email = `e2e-${Date.now()}@example.test`;       // sintético, dominio reservado
 const password = 'E2e-' + Date.now();                  // credencial efímera del ambiente e2e
 const res = http.post(`${API_URL}/test-support/users`, {
   headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ email, password, goal: Number(GOAL), saved: Number(SAVED) }),
+  body: JSON.stringify({ email, password, budget: Number(BUDGET), spent: Number(SPENT) }),
 });
 if (res.status !== 201) throw new Error(`seed falló: ${res.status}`);
 output.user = { email, password };
 ```
 
-- El endpoint de soporte de pruebas solo existe en la imagen/config e2e y nunca en prod; si no se quiere exponer, el GIVEN usa la API pública (registro + creación de meta).
+- El endpoint de soporte de pruebas solo existe en la imagen/config e2e y nunca en prod; si no se quiere exponer, el GIVEN usa la API pública (registro + creación del presupuesto).
 - El login por UI solo se repite si el escenario lo exige; si no, preferir deep link de sesión e2e o un flow compartido con `runFlow`.
 
 ## 4. Flaky y cuarentena

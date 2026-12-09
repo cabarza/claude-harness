@@ -39,7 +39,7 @@ export default function piiRequiresSecurity(doc) {
 }
 ```
 
-Local: `task contract:lint` (o `pnpm contract:lint`) en `acme-back`.
+Local: `task contract:lint` (o `pnpm contract:lint`) en `<proyecto>-back`.
 
 ## 2. oasdiff: breaking changes
 
@@ -53,7 +53,7 @@ Local: `task contract:diff` del scaffold de `back` (extrae `contracts/openapi.ya
 
 ## 3. Publicación del contrato (§11 etapa 4, §29 P2)
 
-- Solo la CI de `acme-back` publica, en el merge a `main`, con versión semver.
+- Solo la CI de `<proyecto>-back` publica, en el merge a `main`, con versión semver.
 - El contrato se publica **antes** que los consumidores.
 - El mecanismo concreto (paquete npm privado, asset de release) lo define `ci-pipelines`; el agente no publica nada (los hooks deniegan releases y push de tags).
 

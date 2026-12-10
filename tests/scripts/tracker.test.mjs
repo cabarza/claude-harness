@@ -56,6 +56,28 @@ describe('harness tracker (Jira)', () => {
     assert.doesNotMatch(r.out + r.err, /tok-123/);
   });
 
+  test('related clasifica hijos, hermanos y enlazados con PII redactada', async () => {
+    const it = (key, parent, summary, labels = []) => ({ key, fields: { summary, status: { name: 'Por hacer' }, issuetype: { name: 'Subtarea' }, labels, ...(parent ? { parent: { key: parent } } : {}) } });
+    const r = await exec(['related', 'PROJ-12', '--json'], {
+      'GET /issue/PROJ-12': { status: 200, body: { key: 'PROJ-12', fields: { parent: { key: 'PROJ-3' } } } },
+      'GET /search/jql': { status: 200, body: { issues: [
+        it('PROJ-12', 'PROJ-3', 'yo mismo'),
+        it('PROJ-20', 'PROJ-12', '[back] Endpoint', ['repo-back']),
+        it('PROJ-13', 'PROJ-3', 'Pantalla de registro de ana@example.com', ['repo-front']),
+        it('PROJ-40', 'PROJ-9', 'Tabla de usuarios', ['repo-liquibase']),
+      ] } },
+    });
+    assert.equal(r.code, 0);
+    const o = JSON.parse(r.out);
+    assert.equal(o.parent, 'PROJ-3');
+    assert.deepEqual(o.children.map((i) => i.key), ['PROJ-20']);
+    assert.deepEqual(o.siblings.map((i) => i.key), ['PROJ-13']);
+    assert.deepEqual(o.linked.map((i) => i.key), ['PROJ-40']);
+    assert.match(o.siblings[0].summary, /\[email\]/);
+    const jql = new URL(r.calls[1].url).searchParams.get('jql');
+    assert.match(jql, /parent = PROJ-12 OR parent = PROJ-3 OR issue in linkedIssues\(PROJ-12\)/);
+  });
+
   test('transition busca la transición por nombre de destino', async () => {
     const r = await exec(['transition', 'PROJ-12', 'in progress'], {
       'GET /issue/PROJ-12/transitions': { status: 200, body: { transitions: [{ id: '21', name: 'Start', to: { name: 'In Progress' } }] } },

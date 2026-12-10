@@ -1,6 +1,6 @@
 # @@TICKET_KEY@@-<n>: <título>
 
-**Tier:** bajo | medio | alto (de `harness triage`) · **Repos:** back, liquibase, front, landing
+**Tier:** bajo | medio | alto (de `harness triage`) · **Repos:** back, liquibase, front, landing · **Tickets incluidos:** ninguno
 
 ## Problema
 
@@ -29,6 +29,12 @@
 ## Contrato
 
 <!-- Operaciones nuevas o modificadas (operationId), ¿breaking? -->
+
+## Liberación
+
+- Ambiente:
+- Visibilidad: <!-- todos, flag `<nombre>` o grupo piloto -->
+- Bloqueos:
 
 ## Plan de hijos
 

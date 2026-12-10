@@ -7,7 +7,8 @@ RUN pnpm install --frozen-lockfile
 
 FROM deps AS build
 COPY . .
-RUN pnpm exec prisma generate && pnpm build && pnpm prune --prod
+# Prisma solo si ya existe el esquema introspectado (llega con el primer change que usa BD).
+RUN if [ -f prisma/schema.prisma ]; then pnpm exec prisma generate; fi && pnpm build && pnpm prune --prod
 
 FROM docker.io/library/node:@@NODE_VERSION@@-alpine AS runtime
 ENV NODE_ENV=production

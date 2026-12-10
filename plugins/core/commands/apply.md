@@ -15,7 +15,8 @@ Implementa el change `$ARGUMENTS` según la propuesta aprobada en el hub de spec
 1. **Contrato (bloqueante).** Si el change toca la API, lanza `contract-author` en la rama `…--contrato` del repo productor. Cuando termine, una persona revisa y mergea el PR hijo → padre. Desde ese momento el contrato queda congelado.
 2. **Tests.** Lanza `test-writer` por modo (`unit`, `int`, `e2e-web`, `e2e-mobile`).
    - Como máximo 3 en paralelo, solo si sus rutas son disjuntas. Sin `--parallel`, se ejecutan en secuencia.
-   - Con la salida de cada uno, ejecuta `harness lock-tests add <archivos>` y commitea `.harness/locked-tests` en su rama.
+   - Los tests en rojo **no se pushean**: el pre-push corre `verify:changed` y fallaría a propósito (no se salta con `LEFTHOOK=0` ni `--no-verify`). Integra localmente cada rama de tests en la rama `--<parte>` del implementer, ejecuta `harness lock-tests add <archivos>` y commitea `.harness/locked-tests` ahí. El push de esa rama se hace cuando la implementación está en verde.
+   - Si los tests no cargan por configuración (p. ej. Jest con paquetes ESM), arréglalo tú en la config antes de lanzar al implementer: no es parte de sus rutas.
 3. **Implementación.** Lanza un `implementer` por hijo o capa, según los repos de `harness project` (`schema`, `api`, `app` web o móvil), cada uno en `feature/<TICKET>-<slug>--<parte>`.
    - Nunca en paralelo: el changelog maestro de Liquibase, `contracts/`, los lockfiles, `.github/workflows` ni los cambios de tier alto.
    - El orden lo marca la dependencia: `schema` → `api` → `app`.
@@ -25,3 +26,5 @@ Implementa el change `$ARGUMENTS` según la propuesta aprobada en el hub de spec
 5. **Resumen** en una tabla con estas columnas: hijo, rama, PR, tests (verde o rojo) y pendientes de cada subagente.
 
 Si un subagente devuelve `pendientes` que cambian la spec, detén las oleadas y propón el ajuste de la propuesta a la persona.
+
+Los worktrees de los subagentes viven en `.claude/worktrees/` (ignorado por git). Nunca uses `git add -A` en la raíz mientras existan; bórralos (`git worktree remove`) cuando su rama esté integrada, antes de `/verify` (ESLint y otros linters los recorren).

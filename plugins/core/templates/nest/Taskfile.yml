@@ -23,11 +23,11 @@ tasks:
       - 'if [ -f tsconfig.json ]; then pnpm exec tsc --noEmit; else echo "sin tsconfig.json: typecheck omitido hasta que exista la app"; fi'
   test:
     cmds:
-      - pnpm run --if-present test -- --ci
+      - pnpm run --if-present test --ci
   test:int:
     desc: Integración con Testcontainers (Postgres real)
     cmds:
-      - 'pnpm run --if-present test:int -- --ci'
+      - 'pnpm run --if-present test:int --ci'
   contract:lint:
     cmds:
       - 'pnpm contract:lint'
@@ -40,7 +40,7 @@ tasks:
   contract:gen:
     desc: Regenera tipos y Prisma desde las fuentes (contrato e introspección)
     cmds:
-      - pnpm exec prisma generate
+      - 'if [ -f prisma/schema.prisma ]; then pnpm exec prisma generate; else echo "sin prisma/schema.prisma: nada que generar"; fi'
   verify:
     cmds:
       - task: lint
@@ -51,18 +51,18 @@ tasks:
     cmds:
       - task: lint
       - task: typecheck
-      - 'pnpm run --if-present test -- --ci --changedSince={{.BASE}}'
+      - 'pnpm run --if-present test --ci --changedSince={{.BASE}}'
       - task: integrity
   e2e:
     desc: API real + Postgres efímero migrado + tests E2E de API
     cmds:
       - '{{.CTR}} compose -f compose.e2e.yaml up -d --wait'
       - defer: '{{.CTR}} compose -f compose.e2e.yaml down -v'
-      - pnpm run --if-present test:e2e -- --ci
+      - pnpm run --if-present test:e2e --ci
   integrity:
-    desc: Integridad de tests (harness). Si el harness no está instalado se omite; en CI lo exige el workflow.
+    desc: Integridad de tests (harness). En local se omite si el CLI no está; en CI el workflow lo instala y es obligatorio.
     cmds:
-      - 'if command -v harness >/dev/null 2>&1; then harness test-integrity --base {{.BASE}}; else echo "harness no instalado: se omite test-integrity"; fi'
+      - 'if command -v harness >/dev/null 2>&1; then harness test-integrity --base {{.BASE}}; elif [ -n "$CI" ]; then echo "CI sin el CLI harness: test-integrity es obligatorio"; exit 1; else echo "harness no instalado: se omite test-integrity"; fi'
   build:
     cmds:
       - pnpm run --if-present build
@@ -76,4 +76,5 @@ tasks:
       - task: typecheck
       - task: test
       - task: test:int
+      - task: integrity
       - task: build

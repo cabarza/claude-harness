@@ -8,6 +8,7 @@ import { loadProfile } from '../lib/engagement.mjs';
 import { resolveProject, repoForPath, reposByRole } from '../lib/project.mjs';
 
 const TEMPLATES = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates');
+const PLUGIN_VERSION = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '.claude-plugin', 'plugin.json'), 'utf8')).version;
 export const TYPES = ['nest', 'expo', 'liquibase', 'astro', 'docs'];
 export const DEFAULTS = {
   NODE_VERSION: '24',
@@ -16,6 +17,7 @@ export const DEFAULTS = {
   HUB_REPO: 'el repo de documentación',
   LIQUIBASE_BASE: 'docker.io/liquibase/liquibase:5.0',
   LIQUIBASE_IMAGE: 'localhost/liquibase:local',
+  HARNESS_VERSION: PLUGIN_VERSION, // tag del CLI `harness` que usa la CI (test-integrity)
 };
 const REQUIRED = ['PROJECT', 'REPO', 'DESCRIPTION', 'TICKET_KEY'];
 

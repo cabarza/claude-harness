@@ -14,7 +14,7 @@ tasks:
       - pnpm exec eslint .
       - pnpm exec markdownlint-cli2 "**/*.md" "#node_modules"
   test:
-    cmds: [pnpm test -- --reporter=junit]      # reportes JUnit para spec-coverage
+    cmds: [pnpm test --reporter=junit]      # reportes JUnit para spec-coverage
   security:
     cmds:
       - gitleaks git --redact                  # secretos en el historial del diff

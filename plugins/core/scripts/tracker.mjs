@@ -10,6 +10,7 @@ import { resolveProject } from '../lib/project.mjs';
 const HELP = `Uso: harness tracker <acción> [args] [--json]
 
   get <KEY>                       Resumen, estado, tipo, labels, padre y descripción (PII redactada)
+  related <KEY>                   Tickets relacionados: hijos, hermanos (mismo padre) y enlazados, con tipo, estado y labels (PII redactada)
   transition <KEY> "<estado>"     Mueve el ticket al estado con ese nombre en el tablero (p. ej. "In Progress" o "En curso"); si no existe, lista los disponibles
   comment <KEY> "<texto>"         Agrega un comentario
   link <KEY> <url> [--title t]    Agrega un enlace remoto (p. ej. el PR)
@@ -107,6 +108,26 @@ export async function getIssue(call, key) {
   };
 }
 
+/** Hijos, hermanos (mismo padre) y tickets enlazados de `key`, en una sola búsqueda JQL. */
+export async function relatedIssues(call, key) {
+  const base = await call('GET', `/issue/${key}?fields=parent`);
+  const parentKey = base.fields?.parent?.key ?? null;
+  const jql = [`parent = ${key}`, ...(parentKey ? [`parent = ${parentKey}`] : []), `issue in linkedIssues(${key})`].join(' OR ');
+  const q = new URLSearchParams({ jql: `(${jql}) ORDER BY key ASC`, fields: 'summary,status,issuetype,labels,parent', maxResults: '100' });
+  const res = await call('GET', `/search/jql?${q}`);
+  const out = { key, parent: parentKey, children: [], siblings: [], linked: [] };
+  for (const i of res.issues ?? []) {
+    if (i.key === key) continue;
+    const f = i.fields ?? {};
+    const item = { key: i.key, type: f.issuetype?.name ?? null, status: f.status?.name ?? null, summary: redactPii(f.summary), labels: f.labels ?? [] };
+    const p = f.parent?.key;
+    if (p === key) out.children.push(item);
+    else if (parentKey && p === parentKey) out.siblings.push(item);
+    else out.linked.push(item);
+  }
+  return out;
+}
+
 export async function transition(call, key, target) {
   const { transitions = [] } = await call('GET', `/issue/${key}/transitions`);
   const norm = (s) => String(s).trim().toLowerCase();
@@ -125,7 +146,7 @@ export async function run(argv, ctx) {
   const args = argv.filter((a) => a !== '--json');
   const [action, key, ...rest] = args;
   if (!action || action === '--help' || action === '-h') { ctx.stdout.write(HELP); return action ? 0 : 2; }
-  if (!['get', 'transition', 'comment', 'link'].includes(action)) { ctx.stderr.write(`Acción desconocida: ${action}\n\n${HELP}`); return 2; }
+  if (!['get', 'related', 'transition', 'comment', 'link'].includes(action)) { ctx.stderr.write(`Acción desconocida: ${action}\n\n${HELP}`); return 2; }
   if (!KEY_RE.test(key ?? '')) { ctx.stderr.write(`Clave de ticket inválida: ${key ?? '(vacía)'} (formato PROJ-123)\n`); return 2; }
 
   const cfg = loadConfig(ctx.env);
@@ -138,6 +159,7 @@ export async function run(argv, ctx) {
   try {
     let out;
     if (action === 'get') out = await getIssue(call, key);
+    else if (action === 'related') out = await relatedIssues(call, key);
     else if (action === 'transition') {
       if (!rest[0]) { ctx.stderr.write('Indica el estado destino.\n'); return 2; }
       out = await transition(call, key, rest.join(' '));
@@ -156,6 +178,12 @@ export async function run(argv, ctx) {
     if (json) ctx.stdout.write(`${JSON.stringify(out, null, 2)}\n`);
     else if (action === 'get') {
       ctx.stdout.write(`${out.key} [${out.type}] ${out.summary}\nEstado: ${out.status}${out.parent ? ` · Padre: ${out.parent.key} ${out.parent.summary}` : ''}\nLabels: ${out.labels.join(', ') || '-'}\n\n${out.description}\n`);
+    } else if (action === 'related') {
+      const fmt = (i) => `  ${i.key} [${i.type}] ${i.status} · ${i.summary}${i.labels.length ? ` (${i.labels.join(', ')})` : ''}\n`;
+      ctx.stdout.write(`${out.key}${out.parent ? ` · Padre: ${out.parent}` : ''}\n`);
+      for (const [title, list] of [['Hijos', out.children], ['Hermanos', out.siblings], ['Enlazados', out.linked]]) {
+        if (list.length) ctx.stdout.write(`${title}:\n${list.map(fmt).join('')}`);
+      }
     } else ctx.stdout.write(`${JSON.stringify(out)}\n`);
     return 0;
   } catch (err) {

@@ -60,7 +60,13 @@ function gitRule({ argv }, ctx) {
   if (sub === 'commit' && onProtected) return deny(`No se hacen commits directos en \`${branch}\`: crea una rama feature/<TICKET>-<slug> (§16).`);
   if (sub === 'merge') {
     if (args.includes('--abort') || args.includes('--continue')) return null;
-    if (onProtected) return deny(`El agente no integra en \`${branch}\`: la integración es por PR aprobado por una persona (§28 U1).`);
+    if (onProtected) {
+      // Avanzar la rama protegida a su remoto (fast-forward) no integra nada: equivale a `git pull --ff-only`.
+      const targets = args.filter((x) => !x.startsWith('-'));
+      const upstream = [`origin/${branch}`, '@{u}', '@{upstream}', `${branch}@{u}`, `${branch}@{upstream}`];
+      if (args.includes('--ff-only') && targets.length === 1 && upstream.includes(targets[0])) return null;
+      return deny(`El agente no integra en \`${branch}\`: la integración es por PR aprobado por una persona (§28 U1). Para actualizarla con el remoto usa \`git pull --ff-only\`.`);
+    }
     return ask('Integrar ramas localmente: según §28 U1 toda integración entre ramas va por PR. Confirma que es solo para actualizar tu rama.');
   }
   if (sub === 'pull' && onProtected && !args.includes('--ff-only')) return ask(`\`git pull\` en \`${branch}\` sin --ff-only puede crear un merge local.`);

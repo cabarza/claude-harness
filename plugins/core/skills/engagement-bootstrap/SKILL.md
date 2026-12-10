@@ -1,6 +1,6 @@
 ---
 name: engagement-bootstrap
-description: Usar cuando se inicia un engagement o proyecto (/engagement-init, incluido --greenfield), se redacta o interpreta profile.yaml, o hay dudas de qué convención manda entre harness, pack, perfil del cliente y repo. Disparadores - nuevo cliente, onboarding, discovery, profile.yaml, HARNESS_PROFILE, CLAUDE_CONFIG_DIR, CLAUDE.md, scaffold, greenfield, regulated, waiver, remotes, precedencia.
+description: Usar cuando se inicia un engagement o proyecto (/engagement-init, incluido --greenfield), se redacta o interpreta profile.yaml, o hay dudas de qué convención manda entre harness, pack, perfil del cliente y repo. Disparadores - nuevo cliente, onboarding, discovery, profile.yaml, HARNESS_PROFILE, CLAUDE_CONFIG_DIR, CLAUDE.md, scaffold, greenfield, regulated, waiver, remotes, precedencia, backlog, roadmap, entregas verticales, esqueleto andante.
 ---
 
 # Bootstrap de engagement y perfil del cliente
@@ -30,6 +30,7 @@ Primero se descubre, después se propone: el harness **adopta** las convenciones
 10. **Ajustar `harness triage`** a las rutas detectadas (contratos, changelogs, auth) y registrar el resultado del discovery en el PR.
 11. **Comandos para la persona** (los que corre con `!` o en su terminal): siempre con rutas absolutas (`git -C /ruta/abs/repo ...`), porque su shell no está en el cwd del agente.
 12. **Token del agente** fine-grained, solo los repos del engagement, sin `administration`, `secrets` ni `actions:write`; `workflows: write` solo durante el scaffold.
+13. **Backlog en rebanadas verticales.** Al planificar el proyecto, o al recibir un backlog existente, revisa que las historias sean rebanadas verticales, que el esqueleto andante vaya primero y que los cimientos entren cuando una historia los necesite ([references/backlog-vertical.md](references/backlog-vertical.md)). Si el backlog es horizontal, propone el reordenamiento como tabla; lo aprueba la persona dueña del producto.
 
 ## Patrón
 Proyecto multirepo de referencia (§29): repos clonados bajo una raíz, uno de ellos como hub de specs. Nombres, rutas y clave son **los del proyecto real**, descubiertos en el discovery y confirmados por la persona (aquí, de ejemplo).

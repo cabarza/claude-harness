@@ -1,5 +1,8 @@
 # Comenta en Jira cuando se mergea un PR que referencia un ticket. Requiere los secretos
 # JIRA_BASE_URL, JIRA_EMAIL y JIRA_API_TOKEN (los configura una persona). Sin ellos no hace nada.
+# Si la variable del repo TRACKER_DONE_STATE tiene el nombre del estado final del tablero
+# (p. ej. "Done" o "Listo"), el merge del PR de archivo (`docs(spec): archiva <TICKET>`)
+# además mueve el ticket a ese estado.
 name: tracker-sync
 on:
   pull_request:
@@ -19,6 +22,7 @@ jobs:
       PR_BODY: ${{ github.event.pull_request.body }}
       PR_URL: ${{ github.event.pull_request.html_url }}
       BASE: ${{ github.event.pull_request.base.ref }}
+      DONE_STATE: ${{ vars.TRACKER_DONE_STATE }}
     steps:
       - name: Comentar en los tickets referenciados
         if: env.JIRA_API_TOKEN != ''
@@ -29,4 +33,19 @@ jobs:
             curl -fsS -u "$JIRA_EMAIL:$JIRA_API_TOKEN" -H 'Content-Type: application/json' \
               -X POST "$JIRA_BASE_URL/rest/api/3/issue/$key/comment" -d "$body" > /dev/null
             echo "Comentado $key"
+            case "$PR_TITLE" in
+              "docs(spec): archiva "*)
+                if [ -n "$DONE_STATE" ]; then
+                  tid=$(curl -fsS -u "$JIRA_EMAIL:$JIRA_API_TOKEN" "$JIRA_BASE_URL/rest/api/3/issue/$key/transitions" \
+                    | jq -r --arg s "$DONE_STATE" '[.transitions[] | select(.to.name == $s)][0].id // empty')
+                  if [ -n "$tid" ]; then
+                    curl -fsS -u "$JIRA_EMAIL:$JIRA_API_TOKEN" -H 'Content-Type: application/json' \
+                      -X POST "$JIRA_BASE_URL/rest/api/3/issue/$key/transitions" -d "{\"transition\":{\"id\":\"$tid\"}}" > /dev/null
+                    echo "$key → $DONE_STATE"
+                  else
+                    echo "::warning::$key no tiene transición a \"$DONE_STATE\""
+                  fi
+                fi
+                ;;
+            esac
           done

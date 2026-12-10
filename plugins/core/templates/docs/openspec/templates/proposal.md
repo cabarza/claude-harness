@@ -30,6 +30,12 @@
 
 <!-- Operaciones nuevas o modificadas (operationId), ¿breaking? -->
 
+## Liberación
+
+- Ambiente:
+- Visibilidad: <!-- todos, flag `<nombre>` o grupo piloto -->
+- Bloqueos:
+
 ## Plan de hijos
 
 | Hijo | Repo / capa | Rutas | Escenarios | Depende de |

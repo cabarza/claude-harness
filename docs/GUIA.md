@@ -8,6 +8,7 @@
 
 ## 1. Ideas clave en 1 minuto
 - **Todo empieza en un ticket** de Jira o Trello. El ticket da nombre al cambio, a la rama, a los commits y al PR.
+- **Entregas verticales.** Cada ticket es una rebanada que cruza las capas que necesita y llega al usuario en un ambiente desplegado. Primero va el esqueleto andante; los cimientos entran con la primera historia que los usa (§30 del acuerdo).
 - **SDD ligero:** propuesta de 1 página o menos, escenarios `SC-*` y contrato OpenAPI. Después vienen los tests en rojo, la implementación y la verificación.
 - **El riesgo lo calcula un script** (`harness triage`):
   - **Bajo:** solo TDD.
@@ -131,8 +132,8 @@ develop ──► feature/PROJ-123-login-otp            (padre, efímera)
 | 6 | — | `/verify --e2e` | unit, integración, E2E en compose efímero, DB-proof, spec-coverage, mutation según tier |
 | 7 | — | `/review` | gitleaks, Semgrep, Spectral, oasdiff, squawk → revisores IA solo si hay hallazgos → PR padre → `develop` con título Conventional Commit; el ticket pasa a *In Review* |
 | 8 | — | Si la CI falla: `/ci-fix` | Máximo 2 intentos; después te avisa. Un job con falla de infra **lo relanzas tú** |
-| 9 | **Revisa y mergea** (squash) | — | Deploy automático a **dev**; el ticket pasa a *Done* |
-| 10 | — | `/archive` | La spec delta se archiva en `openspec/specs` |
+| 9 | **Revisa y mergea** (squash) | — | Deploy automático a **dev** |
+| 10 | — | `/archive` | La spec delta se archiva en `openspec/specs`. Al mergear el PR de archivo, `tracker-sync.yml` pasa el ticket al estado de la variable `TRACKER_DONE_STATE` |
 
 **Atajos por tier:**
 - **Tier bajo** (docs, refactor o fix sin contrato ni esquema): un solo agente con TDD, sin propuesta formal ni subagentes. Los pasos 3–4 se reducen a "test en rojo → código → verde".

@@ -61,6 +61,15 @@ describe('integración entre ramas (§16, §28 U1)', () => {
   test('deny: push sin refspec estando en develop', () => assert.equal(decision('git push', ctx({ currentBranch: 'develop' })), 'deny'));
   test('deny: commit directo en main', () => assert.equal(decision('git commit -m "fix: x"', ctx({ currentBranch: 'main' })), 'deny'));
   test('deny: merge local en develop', () => assert.equal(decision('git merge feature/PROJ-1-login', ctx({ currentBranch: 'develop' })), 'deny'));
+  test('permite: fast-forward de develop a su remoto', () => {
+    assert.equal(decision('git merge --ff-only origin/develop', ctx({ currentBranch: 'develop' })), null);
+    assert.equal(decision('git merge -q --ff-only @{u}', ctx({ currentBranch: 'develop' })), null);
+  });
+  test('deny: fast-forward de develop a otra rama', () => {
+    assert.equal(decision('git merge --ff-only origin/feature/PROJ-1-login', ctx({ currentBranch: 'develop' })), 'deny');
+    assert.equal(decision('git merge --ff-only origin/main', ctx({ currentBranch: 'develop' })), 'deny');
+    assert.equal(decision('git merge origin/develop', ctx({ currentBranch: 'develop' })), 'deny');
+  });
   test('ask: merge local en una feature', () => assert.equal(decision('git merge develop'), 'ask'));
   test('deny: perfil con ramas protegidas propias', () => assert.equal(decision('git push origin release', ctx({ protectedBranches: ['main', 'release'] })), 'deny'));
 

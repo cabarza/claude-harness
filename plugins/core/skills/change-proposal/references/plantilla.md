@@ -47,6 +47,11 @@ El scaffold del repo hub copia `plugins/core/templates/docs/openspec/templates/p
 - Modificadas: <operationId> (<qué cambia>)
 - Breaking: <no | sí: motivo y plan de versionado>
 
+## Liberación
+- Ambiente: <dev al mergear en develop; staging/prod con el release>
+- Visibilidad: <todos | flag `<nombre>` (valor por ambiente) | grupo piloto>
+- Bloqueos: <ninguno | p. ej. falta el pipeline de despliegue>
+
 ## Plan de hijos
 | Hijo | Repo / capa | Rutas | Escenarios | Depende de |
 |---|---|---|---|---|

@@ -829,7 +829,7 @@ El objetivo es liberar valor al usuario lo antes posible. Reglas:
 
 | # | Decisión | Efecto |
 | --- | --- | --- |
-| V1 | **Historia = rebanada vertical** | Cada historia cruza esquema, API y app según necesite, y sale en un change con hijos `--esquema` → `--api` → `--app`. `/propose` no prepara un ticket de una sola capa que nadie usa: propone absorberlo en la primera historia que lo necesita, salvo que la persona lo apruebe como habilitador |
+| V1 | **Historia = rebanada vertical** | Cada historia cruza esquema, API y app según necesite, y sale en un change con hijos `--esquema` → `--api` → `--app`. Ante un ticket de una sola capa, `/propose` avisa y pregunta: seguir solo (esqueleto andante o habilitador aprobado) o buscar los tickets relacionados (`harness tracker related`) y abordarlos juntos en un change cuyo ticket principal es la historia de usuario |
 | V2 | **Esqueleto andante primero** | La primera entrega atraviesa todas las capas con lo mínimo (un changeset, `health` con contrato, una pantalla que llama a la API) y llega a un ambiente desplegado por el pipeline |
 | V3 | **Cimientos a demanda** | ORM, archivos, colas, email, observabilidad y sistema de diseño entran en la primera historia que los usa, con lo que esa historia usa. El esquema crece por historia, de forma aditiva |
 | V4 | **Liberación explícita** | La propuesta tiene la sección `Liberación`: ambiente, visibilidad (todos, flag o grupo piloto) y bloqueos. Lo que no está listo para todos se oculta con un flag; no se retiene en ramas |

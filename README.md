@@ -67,7 +67,7 @@ El parser de shell hace lo que puede, pero no cubre todos los casos.
 | `harness spec-coverage [--specs] [--reports] [--change]` | 100 % de escenarios `SC-<TICKET>-<n>` con test (§19) |
 | `harness test-integrity [--base] [--labels]` | El diff no debilita tests (§19) |
 | `harness lock-tests list\|add\|remove` | Tests fijados por `test-writer`; solo el orquestador puede usarlo |
-| `harness tracker get\|transition\|comment\|link <KEY>` | Jira sin LLM: lee tickets con PII redactada y los mueve (§20) |
+| `harness tracker get\|related\|transition\|comment\|link <KEY>` | Jira sin LLM: lee tickets y sus relacionados con PII redactada y los mueve (§20) |
 | `harness ci-logs [--run] [--branch]` | Solo el paso fallido de la CI, truncado y redactado |
 | `harness project [show\|key\|repos\|current\|specs\|check]` | Clave del tracker y repos del proyecto (nombre, rol, stack, ruta) definidos en el perfil |
 | `harness scaffold [<tipo>] --dest <dir> [--var K=V]` | Plantillas del repo (CI, Taskfile, lefthook, release-please, compose…) sin sobrescribir; toma clave, nombre y tipo del perfil |

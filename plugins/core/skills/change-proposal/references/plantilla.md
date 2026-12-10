@@ -20,7 +20,7 @@ El scaffold del repo hub copia `plugins/core/templates/docs/openspec/templates/p
 
 ```markdown
 # <TICKET> <Título corto>
-**Tier:** <bajo|medio|alto> (<señales de §4>) · **Ticket:** <TICKET>
+**Tier:** <bajo|medio|alto> (<señales de §4>) · **Ticket:** <TICKET> · **Tickets incluidos:** <OTRO-1 (motivo)>, … | ninguno
 
 ## Problema
 <1–3 líneas: qué duele y a quién. Sin solución todavía.>

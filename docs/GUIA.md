@@ -125,7 +125,7 @@ develop ──► feature/PROJ-123-login-otp            (padre, efímera)
 | # | Persona | Agente | Qué pasa por debajo |
 |---|---|---|---|
 | 1 | Prioriza `PROJ-123` en el tablero | — | — |
-| 2 | — | `/propose PROJ-123` | `harness tracker get` (PII redactada) → triage → propuesta de 1 página o menos con bloque de datos → escenarios `SC-PROJ-123-n` → rama padre desde `develop` → ticket a *In Progress* |
+| 2 | — | `/propose PROJ-123` | `harness tracker get` (PII redactada) → si el ticket es de una sola capa, pregunta si seguir así o juntarlo con sus tickets relacionados → triage → propuesta de 1 página o menos con bloque de datos → escenarios `SC-PROJ-123-n` → rama padre desde `develop` → ticket a *In Progress* |
 | 3 | **Aprueba la propuesta** (tier medio o alto). En tier alto, revisa también el threat model | — | — |
 | 4 | — | `/apply --parallel` | **Oleada 1:** `contract-author` (OpenAPI + codegen). **Oleada 2:** hasta 3 `test-writer` hacen commit de los tests en rojo, que quedan bloqueados. **Oleada 3:** hasta 3 `implementer` trabajan en worktrees hasta dejarlos en verde. Un hook verifica cada subagente al terminar (`SubagentStop`) |
 | 5 | **Revisa y mergea cada PR hijo → padre** | Abre un PR por hijo hacia la rama padre | La CI corre en cada push y en cada PR |

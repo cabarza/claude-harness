@@ -12,5 +12,5 @@ Archiva el change `$ARGUMENTS` cuando todos sus PRs estén mergeados en `develop
    - Integra sus escenarios en las specs vigentes de `openspec/specs/<capacidad>/`.
    - Si el CLI de OpenSpec está instalado, usa `openspec archive`.
 4. Si hubo decisiones de arquitectura, agrega o actualiza el ADR correspondiente.
-5. Commitea `docs(spec): archiva <TICKET>`, haz push y abre el PR hacia `develop`.
+5. Commitea `docs(spec): archiva <TICKET>`, haz push y abre el PR hacia `develop`. Si la propuesta tiene `Tickets incluidos`, lístalos en el cuerpo del PR: `tracker-sync.yml` los mueve junto con el principal.
 6. Comenta el ticket con `harness tracker comment`. El ticket pasa al estado final cuando se mergea este PR: lo hace `tracker-sync.yml` si el repo tiene la variable `TRACKER_DONE_STATE` (p. ej. `Done` o `Listo`); si no, lo mueve una persona. Si al cerrar aún no está desplegado donde lo usan los usuarios del hito, dilo en el comentario (§30 V4).

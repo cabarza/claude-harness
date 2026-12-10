@@ -27,7 +27,11 @@ Una página o menos que fija **qué** cambia y **cómo se verifica** antes de to
 8. **Contrato afectado.** Lista los operationId nuevos/modificados y si hay breaking change (lo decide `oasdiff` en CI, skill `api-first`). Toda operación nueva lleva `x-change-id: <TICKET>-<slug>`.
 9. **Plan de hijos por repo/capa.** Orden fijo con repos separados (§29 P2–P3): `schema` → `api` (contrato + implementación) → `app` (roles de `harness project`). BD y back comparten hijo cuando están en el mismo repo (§21). Sufijos de hijo del scaffold: `--esquema` (liquibase), `--api` (back), `--app` (front). Cada hijo es `feature/<TICKET>-<slug>--<parte>` y termina en un PR que mergea una persona (§28 U1).
 10. **Sin datos reales.** Ejemplos con valores ficticios; el ticket se lee con `harness tracker get <KEY>`, que redacta la PII antes de entregarla al agente.
-11. **Rebanada vertical.** Al menos un SC tiene un THEN que ve el usuario final (pantalla, email, respuesta que consume la app). Si el ticket es de una sola capa y nadie lo usa todavía (por ejemplo "integrar Prisma" o "cliente de API generado"), no se propone solo: se informa a la persona y se sugiere absorberlo en la primera historia de usuario que lo necesita (skill `engagement-bootstrap`, `references/backlog-vertical.md`). Excepciones: el esqueleto andante del proyecto y los habilitadores que la persona aprueba como tales; la propuesta anota el motivo en `Alcance`.
+11. **Rebanada vertical.** Al menos un SC tiene un THEN que ve el usuario final (pantalla, email, respuesta que consume la app).
+    - Si el ticket es de una sola capa (por ejemplo "integrar Prisma" o "cliente de API generado"), se avisa a la persona y se le pregunta si sigue así o si se buscan tickets relacionados para abordarlos juntos (`/propose`, paso 1b).
+    - Si sigue así, es porque se trata del esqueleto andante o de un habilitador aprobado. La propuesta anota el motivo en `Alcance`.
+    - Si se juntan, la historia de usuario es el ticket principal: da el change-id, la rama y los `SC-*`. Los demás van en `Tickets incluidos` y en el `Refs:` de commits y PRs.
+    - Guía para elegir el conjunto: skill `engagement-bootstrap`, `references/backlog-vertical.md`.
 12. **Liberación.** La sección `Liberación` dice a qué ambiente llega el change al mergearse y cómo lo ve el usuario: visible para todos, detrás de un flag (nombre y valor por ambiente) o solo para el grupo piloto. Si el proyecto aún no tiene pipeline de despliegue, se anota como bloqueo de la liberación, no se omite la sección.
 
 ## Patrón
@@ -35,7 +39,7 @@ Una página o menos que fija **qué** cambia y **cómo se verifica** antes de to
 
 ```markdown
 # PROJ-12 Presupuesto mensual
-**Tier:** alto (campo `sensitive` nuevo en la API; changelog aditivo) · **Ticket:** PROJ-12 · threat.md
+**Tier:** alto (campo `sensitive` nuevo en la API; changelog aditivo) · **Ticket:** PROJ-12 · **Tickets incluidos:** PROJ-15 (tabla `budget`) · threat.md
 
 ## Problema
 El usuario no puede fijar un monto objetivo mensual ni ver su avance.
@@ -104,7 +108,8 @@ El sistema SHALL permitir al titular fijar un presupuesto por mes.
 | Bloque de datos en prosa larga | 5 líneas numeradas, una por punto |
 | Change en el repo de código cuando hay hub de specs | Va en `<repo specs>/openspec/changes/` (§29 P1) |
 | Renumerar escenarios al borrar uno | Los números no se reutilizan; se borra y se crea uno nuevo |
-| Change de una capa "para dejar listo" (Prisma, colas, cliente generado) | Se absorbe en la primera historia que lo usa; solo va aparte si la persona lo aprueba como habilitador |
+| Change de una capa "para dejar listo" (Prisma, colas, cliente generado) | Avisar y preguntar: seguir solo (habilitador aprobado) o juntarlo con la primera historia que lo usa |
+| Juntar todos los tickets de la épica | Solo los que hacen falta para que un usuario use la historia principal |
 | Esquema completo de un dominio por adelantado | Solo las tablas que usan los SC del change; lo demás llega con su historia |
 | Change terminado que nadie puede usar | `Liberación` con ambiente y flag; si falta el pipeline, es un bloqueo explícito |
 

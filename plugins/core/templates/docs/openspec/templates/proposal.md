@@ -1,6 +1,6 @@
 # @@TICKET_KEY@@-<n>: <título>
 
-**Tier:** bajo | medio | alto (de `harness triage`) · **Repos:** back, liquibase, front, landing
+**Tier:** bajo | medio | alto (de `harness triage`) · **Repos:** back, liquibase, front, landing · **Tickets incluidos:** ninguno
 
 ## Problema
 

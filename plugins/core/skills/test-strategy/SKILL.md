@@ -98,6 +98,8 @@ describe('POST /v1/budgets (createBudget)', () => {
 | Implementer "arregla" el test fijado | Cambiar la spec y volver a correr `test-writer` |
 | Seeds con `insert` sin context | `context:e2e` en `changelog/seeds/e2e/*.sql` |
 | Subir `retries` para que pase | `retries: 1` + `failOnFlakyTests`; cuarentena si hace falta |
+| Testcontainers falla al arrancar el contenedor Ryuk en la máquina local (Docker rootless o Podman) | `TESTCONTAINERS_RYUK_DISABLED=true` solo en local (en `.env` del desarrollador o la shell), nunca en la CI |
+| Cambiar un test bloqueado y quitarlo de `locked-tests` para que pase el gate | Aprobación de la persona, cambio en la spec y label `spec-changed` puesto por ella en el PR; el test sigue bloqueado |
 
 ## Referencias
 - `references/configs.md`: JUnit por runner, jest-expo, Testcontainers + Liquibase, Stryker, factories y seeds de E2E en SQL.

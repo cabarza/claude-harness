@@ -11,6 +11,8 @@ Prepara el change del ticket `$ARGUMENTS`. Usa la skill `change-proposal`. Si el
    - **Ticket de una sola capa.** Si toca una sola capa, avisa a la persona antes de crear ramas o archivos, y pregúntale cómo seguir (con la herramienta de preguntas si está disponible):
      1. **Seguir solo con este ticket:** vale para el esqueleto andante o un habilitador que la persona aprueba. El motivo queda en `Alcance`.
      2. **Buscar tickets relacionados y abordarlos juntos:** ve al paso 1b.
+   - Para que la persona decida con datos, antes de preguntar nombra **la historia de usuario concreta** que necesita este ticket (búscala en el backlog del hub y en el tracker) y qué vería el usuario al terminar. Si propones juntarlo con otro ticket de la misma capa, eso no es una rebanada vertical: dilo.
+   - Recomienda la opción 2, salvo que el ticket sea parte del esqueleto andante o que la historia que lo necesita esté bloqueada (dilo con el motivo).
    - Si la persona no responde, no sigas.
 1b. **Tickets relacionados** (solo si la persona eligió buscarlos).
    - Ejecuta `harness tracker related <TICKET> --json` y, si el ticket tiene padre, también sobre el padre. Así obtienes subtareas, hermanos y enlaces.
@@ -29,7 +31,7 @@ Prepara el change del ticket `$ARGUMENTS`. Usa la skill `change-proposal`. Si el
    - contrato afectado;
    - plan de hijos por repo y capa, con rutas disjuntas;
    - liberación: ambiente, visibilidad (todos, flag o piloto) y bloqueos.
-4. **Tier.** Ejecuta `harness triage --json` en cada repo afectado (tras un primer borrador si hace falta) y anota el tier en la propuesta.
+4. **Tier.** Estímalo con las señales de `harness triage` (§4) **sobre los archivos que el plan va a tocar**, no solo sobre el diff actual, que al proponer suele estar vacío. Por ejemplo, un workflow de CI (`pipeline`), un `secrets.*`, auth, un campo personal o un changeset destructivo dan tier alto. Ejecuta `harness triage --json` en cada repo afectado cuando haya diff y anota el tier en la propuesta. El tier solo sube.
    - **Tier alto:** agrega el threat model con la skill `threat-model` y detente hasta que una persona lo valide.
    - Un cambio en el repo `schema` es tier medio como mínimo, y su PR va antes que el del repo `api` (§29 P3).
 5. **Commit.** En el hub, commitea `docs(spec): propuesta <TICKET>` con `Refs: <TICKET>` y haz push de la rama. Si hay tickets incluidos, `Refs:` los lista todos (`Refs: <TICKET>, <OTRO>`); lo mismo en los commits y PRs del change, para que `tracker-sync.yml` los actualice.

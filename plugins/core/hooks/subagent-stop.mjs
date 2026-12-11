@@ -19,7 +19,8 @@ if (!top) process.exit(0);
 const problems = [];
 let out = '';
 const sink = { write: (s) => { out += s; } };
-const code = await testIntegrity([], { cwd: top, stdout: sink, stderr: sink, env: process.env });
+// --strict: fuera de la CI, un subagente no deja tests bloqueados modificados ni snapshots sin aprobar.
+const code = await testIntegrity(['--strict'], { cwd: top, stdout: sink, stderr: sink, env: process.env });
 if (code === 1) problems.push(out.trim());
 
 const hasTaskfile = ['Taskfile.yml', 'Taskfile.yaml'].some((f) => existsSync(join(top, f)));

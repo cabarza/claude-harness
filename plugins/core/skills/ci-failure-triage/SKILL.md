@@ -26,7 +26,7 @@ Diagnosticar con el mínimo de log, reproducir en local con `task`, corregir la 
 7. **Flaky:** no se reintenta ni se marca `.skip`. Se abre un issue con evidencia (2 runs con resultado distinto sobre el mismo SHA) y se propone la cuarentena según `test-strategy` (`@quarantine`, issue enlazado, caducidad de 14 días) en un PR que mergea una persona.
 8. **Secreto o permiso:** no se inspeccionan valores ni se crean secretos; se informa el **nombre** del secreto o permiso faltante y quién debe configurarlo.
 9. **Nunca debilitar:** sin `.only`/`.skip`, sin bajar umbrales, sin tocar tests bloqueados, sin `continue-on-error`, `|| true` ni `--no-verify`. Gates: `harness test-integrity` (CI y SubagentStop), hook `bash-guard`.
-10. **Snapshots:** actualizar requiere el label `snapshots-approved` que pone una persona (hook `ask`).
+10. **Snapshots y tests bloqueados:** actualizar snapshots requiere el label `snapshots-approved`, y cambiar un test bloqueado el label `spec-changed`. Los pone una persona en el PR; el agente no los crea, no los pone ni define `HARNESS_LABELS` (hook `deny`). La CI del PR los lee y vuelve a correr al ponerlos.
 
 ## Clasificación
 | Clase | Señales típicas | Acción |

@@ -61,6 +61,24 @@ describe('integración entre ramas (§16, §28 U1)', () => {
   test('deny: push sin refspec estando en develop', () => assert.equal(decision('git push', ctx({ currentBranch: 'develop' })), 'deny'));
   test('deny: commit directo en main', () => assert.equal(decision('git commit -m "fix: x"', ctx({ currentBranch: 'main' })), 'deny'));
   test('deny: merge local en develop', () => assert.equal(decision('git merge feature/PROJ-1-login', ctx({ currentBranch: 'develop' })), 'deny'));
+  test('deny: el agente pone o simula labels de aprobación', () => {
+    for (const cmd of [
+      'gh label create spec-changed -d x',
+      'gh pr create --base develop --label spec-changed --title t',
+      'gh pr edit 22 --add-label snapshots-approved',
+      'gh pr edit 22 --add-label=spec-changed',
+      'gh api repos/o/r/issues/22/labels -f labels[]=spec-changed',
+      'HARNESS_LABELS=spec-changed git push -u origin HEAD',
+      'export HARNESS_LABELS=spec-changed',
+      'harness test-integrity --base origin/develop --labels spec-changed',
+      'env HARNESS_PR=1 CI=1 task verify',
+    ]) assert.equal(decision(cmd), 'deny', cmd);
+  });
+  test('permite: otros labels y lectura', () => {
+    assert.equal(decision('gh pr create --base develop --label tier-medio --title t'), null);
+    assert.equal(decision('gh label list'), null);
+    assert.equal(decision('harness test-integrity --base origin/develop'), null);
+  });
   test('permite: fast-forward de develop a su remoto', () => {
     assert.equal(decision('git merge --ff-only origin/develop', ctx({ currentBranch: 'develop' })), null);
     assert.equal(decision('git merge -q --ff-only @{u}', ctx({ currentBranch: 'develop' })), null);

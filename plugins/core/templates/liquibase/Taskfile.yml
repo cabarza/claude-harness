@@ -4,8 +4,13 @@ vars:
   # Motor de contenedores: $CTR si está definido; si no, podman si está instalado; si no, docker.
   CTR:
     sh: echo "${CTR:-$(command -v podman >/dev/null 2>&1 && echo podman || echo docker)}"
+  # Imagen local; en release la CI pasa IMAGE=<registry>/<repo>@<digest> (las variables de la línea de comandos mandan).
   IMAGE: '@@REPO@@:local'
   LB: '{{.CTR}} run --rm --network host {{.IMAGE}} --url=jdbc:postgresql://localhost:5432/app --username=app --password=app-local-only'
+
+includes:
+  # Despliegue (§18, §31): deploy:run y deploy:smoke los corre la CI, nunca el agente.
+  deploy: ./deploy/Taskfile.yml
 
 tasks:
   image:
@@ -42,6 +47,14 @@ tasks:
     desc: validate → tag → update → rollback → update en una BD efímera (todo changeSet debe tener rollback)
     deps:
       - image
+    cmds:
+      - task: db-proof:run
+  release:verify:
+    desc: DB-proof sobre la imagen publicada (la CI pasa IMAGE=<registry>/<repo>@<digest>)
+    cmds:
+      - task: db-proof:run
+  db-proof:run:
+    internal: true
     cmds:
       - task: db:up
       - defer: { task: db:down }

@@ -1,0 +1,17 @@
+# Tareas de despliegue (§18, §31). Las corre la CI con credenciales OIDC del ambiente; el agente nunca (§11).
+version: '3'
+
+tasks:
+  run:
+    desc: Despliega el lock LOCK en el ambiente ENV con el target de deploy/deploy.env (solo CI)
+    requires:
+      vars: [ENV, LOCK]
+    cmds:
+      - 'deploy/targets/{{.TARGET}}/run.sh {{.ENV}} {{.LOCK}}'
+    vars:
+      TARGET:
+        sh: 'sed -n "s/^TARGET=\([^[:space:]#]*\).*/\1/p" deploy/deploy.env'
+  smoke:
+    desc: Prueba de humo contra SMOKE_URL del ambiente
+    cmds:
+      - deploy/scripts/smoke.sh

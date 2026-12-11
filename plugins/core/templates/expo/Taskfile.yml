@@ -3,6 +3,10 @@ version: '3'
 vars:
   BASE: '{{.BASE | default "origin/develop"}}'
 
+includes:
+  # Despliegue (§18, §31): deploy:run y deploy:smoke los corre la CI, nunca el agente.
+  deploy: ./deploy/Taskfile.yml
+
 tasks:
   # --if-present / guardas: el scaffold puede ir antes que la app (nest new, create-expo-app, create astro); sin el script
   # o sin tsconfig la tarea se omite en vez de fallar. Una vez que existe la app, corre de verdad.
@@ -46,6 +50,17 @@ tasks:
     cmds:
       - task: build:web
       - 'pnpm e2e:web'
+  release:build:
+    desc: Bundle web único para todos los ambientes (deploy/out/site.tar.gz); config.js va aparte (deploy/config)
+    cmds:
+      - task: build:web
+      - rm -f dist/config.js
+      - mkdir -p deploy/out
+      - tar -czf deploy/out/site.tar.gz -C dist .
+  release:verify:
+    desc: E2E web sobre el bundle de release (Playwright sirve dist/)
+    cmds:
+      - pnpm e2e:web
   e2e:mobile:
     desc: Maestro en Android (sin iOS, §28 U4). Requiere emulador o dispositivo
     cmds:

@@ -1,47 +1,50 @@
-# Target `aws-ec2-ssm` y estructura portable (§18, §28, §29)
+# Targets `aws-ec2-ssm` y `aws-s3-cloudfront` (§18, §29, §31)
 
-## Estructura
+## Estructura (la genera `harness scaffold`)
 ```
-infra/tofu/modules/              # red, cómputo, registry, IAM OIDC (agnósticos)
-infra/tofu/providers/aws/        # EC2, SSM, ECR, roles por ambiente
-deploy/targets/aws-ec2-ssm/
-  deploy.sh                      # corre en el host vía SSM
-  compose.yaml                   # servicios por digest (ver SKILL.md)
-  Caddyfile
-deploy/envs/{dev,staging,prod}.lock   # digests desplegados (GitOps); solo los cambia un workflow + persona
+deploy/deploy.env                 # TARGET, KIND, IMAGE_NAME, PLATFORMS, PROJECT_SLUG, REGISTRY, AWS_REGION
+deploy/envs/<ambiente>.env        # AWS_ROLE, SMOKE_URL (+ BUCKET, DISTRIBUTION_ID en web)
+deploy/envs/<ambiente>.lock       # lo desplegado; solo lo escriben los workflows
+deploy/scripts/                   # load-env.sh, smoke.sh, open-pr.sh (+ schema-image.sh en la API)
+deploy/targets/aws-ec2-ssm/       # run.sh (runner), host.sh (instancia), compose.yaml
+deploy/targets/aws-s3-cloudfront/ # run.sh (sitio estático)
+deploy/config/<ambiente>.js       # web: configuración pública en runtime
+deploy/Taskfile.yml               # task deploy:run ENV=… LOCK=… · task deploy:smoke
+infra/tofu/                       # repo de infraestructura (tipo tofu): ECR, roles OIDC, instance profile
 ```
 
-## Formato de `deploy/envs/<env>.lock`
-Un `KEY=valor` por línea, legible por `compose --env-file`:
+## Formato de los locks
+Un `KEY=valor` por línea. Contenedores:
 ```
 RELEASE_TAG=v1.4.0
-BACK_DIGEST=sha256:<digest>
-LIQUIBASE_DIGEST=sha256:<digest>
+IMAGE_DIGEST=sha256:<digest>
+```
+Sitio estático:
+```
+RELEASE_TAG=v1.4.0
+ARTIFACT_SHA256=<sha256 de site.tar.gz>
 ```
 
-## Flujo del job de deploy (lo ejecuta la CI, nunca el agente)
-1. `aws-actions/configure-aws-credentials` (fijada por SHA) asume el rol del ambiente por OIDC.
-2. `task deploy TARGET=aws-ec2-ssm ENV=<env>` envía con `aws ssm send-command` el lock y ejecuta `deploy.sh`.
-3. En el host, `deploy.sh`:
-   ```sh
-   set -eu
-   ENV_FILE=/opt/app/env/$ENV.lock              # copiado por SSM
-   PREV=/opt/app/env/$ENV.prev.lock
-   cp /opt/app/env/current.lock "$PREV" 2>/dev/null || true
-   # Secretos: desde SSM Parameter Store con el instance profile; nunca en el lock ni en el repo
-   export DB_URL DB_USER DB_PASSWORD           # cargados por un helper del host
-   compose() { podman compose --env-file "$ENV_FILE" -f compose.yaml "$@"; }   # o docker compose
-   compose pull
-   compose up -d                               # migrate corre primero (depends_on)
-   if ! ./wait-healthy.sh back 120; then
-     podman compose --env-file "$PREV" -f compose.yaml up -d   # vuelve al digest anterior
-     exit 1                                    # la CI abre el PR que revierte el lock
-   fi
-   cp "$ENV_FILE" /opt/app/env/current.lock
-   ```
-4. Si el job falla por healthcheck, el workflow abre un PR que revierte `deploy/envs/<env>.lock` para que el GitOps no quede desalineado.
+## Flujo de `cd-staging.yml` (contenedores)
+1. Verifica que el tag está en `main` y carga `deploy/deploy.env` + `deploy/envs/staging.env`. Sin `AWS_ROLE`, termina con un aviso.
+2. Asume el rol de staging por OIDC, construye y publica `sha-<commit>` (buildx, `PLATFORMS`), escanea con Trivy y genera el SBOM CycloneDX (artefacto del run).
+3. `task release:verify IMAGE=<registry>/<repo>@<digest>`: DB-proof en el repo de esquema; E2E en la API contra la imagen de migraciones desplegada en staging (`deploy/scripts/schema-image.sh`).
+4. Pone el tag de release al digest (`docker buildx imagetools create`). ECR tiene tags inmutables: el tag es la evidencia que exige `cd-prod.yml`.
+5. `task deploy:run ENV=staging`, registra el digest en SSM (`/<proyecto>/staging/deploy/<repo>`) y corre el smoke.
+6. Abre con el token de la GitHub App el PR `deploy/prod-<tag>`, que escribe `staging.lock` y `prod.lock`.
 
-## Caddyfile
+## En el host (`host.sh`, vía SSM)
+1. Escribe los secretos de `/<proyecto>/<ambiente>/<repo>/` en `/run/<proyecto>-<repo>.env` (modo 600).
+2. Login a ECR con el instance profile y crea la red `<proyecto>` si no existe.
+3. `KIND=service`: `compose pull` + `up -d --wait`. Si falla, vuelve a `current.lock`. `KIND=migration`: `compose run --rm migrate`.
+4. Si todo sale bien, el lock pasa a ser `current.lock`.
+
+## Sitio estático (`aws-s3-cloudfront`)
+- `task release:build` genera `deploy/out/site.tar.gz` sin `config.js`. `cd-staging.yml` lo verifica (`task release:verify`) y lo sube como asset del release de GitHub.
+- `run.sh` descarga el asset si no está, verifica el SHA-256 del lock, agrega `deploy/config/<ambiente>.js` como `/config.js`, hace `s3 sync --delete` (assets con caché inmutable; HTML y `config.js` sin caché) e invalida CloudFront.
+- `index.html` carga `/config.js` antes del bundle; la app lee `window.__APP_CONFIG__`.
+
+## Caddyfile (en el host; lo instala la entrega de infraestructura)
 ```
 {$APP_DOMAIN} {
   encode zstd gzip
@@ -49,16 +52,23 @@ LIQUIBASE_DIGEST=sha256:<digest>
   header -Server
 }
 ```
-Caddy obtiene TLS automáticamente; el security group solo abre 80/443 y no hay puerto 22.
+Caddy obtiene TLS automáticamente. El security group solo abre 80 y 443; no hay puerto 22.
+
+## Antes del primer deploy (una persona)
+1. `task infra:plan` y `task infra:bootstrap` en el repo de infraestructura.
+2. Personalizar el `sub` OIDC de cada repo (acuerdo §31 D5).
+3. Copiar `registry` y `deploy_roles` a `deploy/deploy.env` y `deploy/envs/<ambiente>.env` de cada repo, por PR.
+4. Cargar los secretos de la aplicación en SSM (`SecureString`).
+5. Crear `.github/prod-approvers` (un usuario de GitHub por línea).
+6. Etiquetar las instancias con `Project=<proyecto>` y `Env=<ambiente>`, con el instance profile del ambiente.
 
 ## Runbook de rollback (copiar a `handoff-docs`)
 | Caso | Acción | Quién |
 |---|---|---|
 | Healthcheck falla en el deploy | Automático al digest anterior + PR de revert del lock | CI; la persona mergea el PR |
-| Bug funcional en prod | PR de revert de `deploy/envs/prod.lock` al digest previo | persona |
-| Esquema incompatible | No se revierte la BD: el back anterior tolera el esquema (expand/contract). `rollback-to-tag` solo en job manual y para changesets no destructivos | persona |
+| Bug funcional en prod | PR de revert de `deploy/envs/prod.lock` al release previo | persona |
+| Esquema incompatible | No se revierte la BD: el back anterior tolera el esquema (expand/contract). `rollback-to-tag before-<release>` solo en job manual y para changesets no destructivos | persona |
 
 ## Portabilidad
-- Otro proveedor: `infra/tofu/providers/<nube>/` + `deploy/targets/<target>/` + `crane copy` de los digests al nuevo registry (lo hace la CI o una persona).
-- Los workflows no cambian: solo llaman `task deploy TARGET=…`.
-- Variables que abstraen la nube: `REGISTRY`, `TARGET`, rol OIDC por ambiente.
+- Otro proveedor: `infra/tofu/providers/<nube>/` + `deploy/targets/<target>/` + copia de los digests al nuevo registry (la CI o una persona).
+- Cambia `TARGET` en `deploy/deploy.env`; `task deploy:run` no cambia.

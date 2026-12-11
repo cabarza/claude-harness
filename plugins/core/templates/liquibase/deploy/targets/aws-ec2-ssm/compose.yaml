@@ -1,0 +1,20 @@
+# Migraciones one-shot en el host (§29 P3): corre antes que la API. host.sh define IMAGE (por digest),
+# SECRETS_FILE (LIQUIBASE_COMMAND_URL, LIQUIBASE_COMMAND_USERNAME y LIQUIBASE_COMMAND_PASSWORD desde SSM)
+# y NETWORK (red compartida con la BD).
+name: @@REPO@@
+services:
+  migrate:
+    image: ${IMAGE:?}
+    env_file: ["${SECRETS_FILE:?}"]
+    environment:
+      RELEASE_TAG: ${RELEASE_TAG:?}
+      DEPLOY_ENV: ${DEPLOY_ENV:?}
+    networks: [app]
+    # Marca el estado previo para poder volver con rollback-to-tag (job manual, solo changesets no destructivos).
+    entrypoint: ["sh", "-c"]
+    command: ["liquibase tag --tag=\"before-$$RELEASE_TAG\" && liquibase update --contexts=\"$$DEPLOY_ENV\""]
+    restart: "no"
+networks:
+  app:
+    name: ${NETWORK:?}
+    external: true

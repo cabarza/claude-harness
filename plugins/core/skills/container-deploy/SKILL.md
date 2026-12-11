@@ -23,44 +23,37 @@ Se construye **una vez** y se promueve **el mismo digest** de dev a prod. La ló
 2. **Local con Podman rootless** (Docker Engine CE permitido; Docker Desktop no, salvo licencia). CI con buildx. `COMPOSE_PROJECT_NAME` único por worktree y sin puertos fijos de host en `compose.e2e.yaml`.
 3. **Build once:** la imagen se construye una vez por commit (`sha-<sha>` en dev, el tag `v*` en staging) y todo ambiente posterior referencia `REGISTRY/<repo>@sha256:<digest>`. Nunca `:latest` ni reconstruir para prod.
 4. **Registry abstraído en `REGISTRY`:** ECR si el target es AWS (el instance profile hace pull sin secretos); GHCR para repos públicos o targets fuera de AWS.
-5. **Ambientes:** dev en push a `develop`; staging en tag `v*` (E2E completa sobre el digest **antes** de desplegar); prod por **PR de promoción** que cambia `deploy/envs/prod.lock`, abierto por un workflow y mergeado por una persona. El agente no edita `deploy/envs/*.lock` (hook).
-6. **Deploy a EC2 por SSM, sin SSH:** la CI obtiene credenciales por OIDC y `aws ssm send-command` ejecuta en el host el script del target: Liquibase → `compose pull && up -d` → healthcheck. El agente tiene deny para `aws ssm send-command`.
-7. **Liquibase antes del back (§29 P3):** contenedor one-shot de la imagen del repo de esquema (`liquibase tag` + `update --contexts=<env>`) que corre en el host, porque la BD no es pública. El back espera con `depends_on: condition: service_completed_successfully`. Expand/contract: el back nuevo debe funcionar con el esquema anterior.
-8. **Rollback:** si falla el healthcheck, el target vuelve al digest anterior y abre un PR que revierte el `*.lock`. Manual: PR de revert del lock. `rollback-to-tag` de BD solo en job manual y solo para changesets no destructivos.
+5. **Ambientes (acuerdo §31):** cada repo despliega lo suyo. dev en push a `develop` (opcional); staging en tag de release, con `task release:verify` sobre el digest **antes** de desplegar; prod por **PR de promoción** que cambia `deploy/envs/prod.lock`, abierto por `cd-staging.yml` y mergeado por una persona de `.github/prod-approvers`. Sin `AWS_ROLE` en `deploy/envs/<ambiente>.env` ese ambiente no se despliega. El agente no edita `deploy/envs/*.lock` (hook).
+6. **Deploy a EC2 por SSM, sin SSH:** la CI asume el rol del ambiente por OIDC y `task deploy:run` llama a `deploy/targets/aws-ec2-ssm/run.sh`, que envía `host.sh`, `compose.yaml` y el lock a las instancias con etiquetas `Project=<proyecto>` y `Env=<ambiente>`. En el host, `host.sh` escribe los secretos de SSM (`/<proyecto>/<ambiente>/<repo>/`) en `/run`, hace pull por digest y `compose up --wait`. El agente tiene deny para `aws ssm send-command` y `task deploy:run`.
+7. **Liquibase antes del back (§29 P3):** el repo de esquema despliega con `KIND=migration`: one-shot `liquibase tag before-<release>` + `update --contexts=<ambiente>` en el host, porque la BD no es pública. Su PR de promoción se mergea antes que el de la API. Expand/contract: el back nuevo debe funcionar con el esquema anterior.
+8. **Rollback:** si falla el healthcheck (`KIND=service`), `host.sh` vuelve al digest de `current.lock` y `cd-prod.yml` abre un PR que revierte `prod.lock`. Manual: PR de revert del lock. `rollback-to-tag` de BD solo en job manual y solo para changesets no destructivos.
 9. **IaC con OpenTofu** (Terraform no: BSL). `infra/tofu/modules/` agnóstico + `infra/tofu/providers/<nube>/`. `tofu plan` lo comenta `infra-plan.yml`; `tofu apply` lo corre solo una persona (`task infra:bootstrap` o `infra-apply.yml`). Hook deny para `tofu apply|destroy|import`.
-10. **Portabilidad:** AWS puede no ser la nube final. Nada específico de AWS fuera de `infra/tofu/providers/aws/` y `deploy/targets/aws-ec2-ssm/`; los workflows llaman a `task deploy TARGET=… ENV=…`. Cambiar de nube = provider + target nuevos + `crane copy` de los digests.
+10. **Portabilidad:** AWS puede no ser la nube final. Nada específico de AWS fuera de `infra/tofu/`, `deploy/targets/aws-*` y los pasos de credenciales y registry de `cd-*.yml`; el despliegue es `task deploy:run ENV=… LOCK=…` con `TARGET` en `deploy/deploy.env`. Cambiar de nube = provider + target nuevos + `crane copy` de los digests.
 11. **TLS e ingreso con Caddy en el host** (reverse proxy hacia los puertos internos de compose); el back no expone su puerto a internet.
 12. El agente no hace `docker|podman push`, `crane copy`, `cosign sign` ni `aws` mutante: todo eso es de la CI (hook `bash-guard`).
 
 ## Patrón
-`compose.yaml` del host (lo que ejecuta el target tras `pull`); los digests los inyecta el script desde `deploy/envs/<env>.lock`:
+`deploy/targets/aws-ec2-ssm/compose.yaml` de la API (la plantilla `nest`). `host.sh` exporta `IMAGE` (registry@digest del lock), `SECRETS_FILE` y `NETWORK` (red compartida del proyecto):
 
 ```yaml
-name: app
 services:
-  migrate:                                  # one-shot: corre y termina (§29 P3)
-    image: ${REGISTRY}/acme-liquibase@${LIQUIBASE_DIGEST}
-    entrypoint: ["sh", "-c"]                # tag para rollback y luego update del ambiente
-    command: ["liquibase tag --tag=${RELEASE_TAG} && liquibase update --contexts=${ENV}"]
-    environment:                            # nombres; valores desde SSM Parameter Store en el host
-      LIQUIBASE_COMMAND_URL: ${DB_URL}
-      LIQUIBASE_COMMAND_USERNAME: ${DB_USER}
-      LIQUIBASE_COMMAND_PASSWORD: ${DB_PASSWORD}
-    restart: "no"
-  back:
-    image: ${REGISTRY}/acme-back@${BACK_DIGEST}   # mismo digest que pasó la E2E
-    depends_on:
-      migrate:
-        condition: service_completed_successfully       # sin migración OK no arranca
-    ports: ["127.0.0.1:3000:3000"]          # solo loopback; Caddy publica 443
+  api:
+    image: ${IMAGE:?}                       # el mismo digest que pasó release:verify
+    env_file: ${SECRETS_FILE:?}             # escrito por host.sh desde SSM; nunca en el repo
+    ports: ["127.0.0.1:${HOST_PORT:-3000}:3000"]   # solo loopback; Caddy publica 443
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     healthcheck:
-      test: ["CMD", "node", "dist/healthcheck.js"]
-      interval: 10s
-      retries: 6
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/health"]
     restart: unless-stopped
+networks:
+  default:
+    name: ${NETWORK:?}
+    external: true
 ```
 
-El esqueleto del Dockerfile y del script del target está en `references/`.
+El repo de esquema tiene un servicio `migrate` one-shot (`compose run --rm migrate`). El Dockerfile y el detalle del target están en `references/`.
 
 ## Checklist de revisión
 - [ ] Bases fijadas por digest; `USER` no root; `HEALTHCHECK`; sin `ARG`/`ENV` con secretos.
@@ -75,12 +68,11 @@ El esqueleto del Dockerfile y del script del target está en `references/`.
 |---|---|
 | `FROM node:lts` | `FROM node:<versión>@sha256:<digest>`; Renovate lo actualiza |
 | Reconstruir la imagen al promover | Promover el digest del lock; nunca `build` en cd-prod |
-| Migrar desde el runner contra la BD | One-shot de Liquibase en el host vía SSM |
-| `depends_on: [migrate]` sin condición | `condition: service_completed_successfully` |
+| Migrar desde el runner contra la BD | One-shot de Liquibase en el host vía SSM (`KIND=migration`) |
 | `ports: ["3000:3000"]` en el host | `127.0.0.1:3000:3000` + Caddy |
 | Pedir al agente "aplica el tofu" | Plan en PR; `apply` lo hace una persona |
 
 ## Referencias
 - `references/dockerfile-node.md`: Dockerfile multi-stage para NestJS/Expo web con pnpm.
-- `references/deploy-target-aws-ec2-ssm.md`: estructura, script del target, Caddyfile y runbook de rollback.
+- `references/deploy-target-aws-ec2-ssm.md`: estructura de `deploy/`, locks, flujo del target, sitio estático, Caddyfile y runbook de rollback.
 - Skills relacionadas: `ci-pipelines`, `supply-chain`, `liquibase-migrations`, `handoff-docs`.

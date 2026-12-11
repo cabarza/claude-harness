@@ -1,0 +1,103 @@
+# Deploy a prod de un sitio estático (§18, §31). Lo dispara el merge del PR de promoción (cambia
+# deploy/envs/prod.lock en main). Publica el bundle del release verificado por SHA-256, sin reconstruir.
+# Gate: quien mergea está en .github/prod-approvers (lo mantiene una persona, bajo CODEOWNERS).
+name: cd-prod
+on:
+  push:
+    branches: [main]
+    paths: ['deploy/envs/prod.lock']
+permissions:
+  contents: read
+concurrency:
+  group: cd-prod
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Quien mergea está autorizado para prod
+        env:
+          ACTOR: ${{ github.actor }}
+        run: |
+          [ -f .github/prod-approvers ] || { echo "::error::Falta .github/prod-approvers (lo crea una persona)."; exit 1; }
+          grep -qxF "$ACTOR" .github/prod-approvers || { echo "::error::$ACTOR no está en .github/prod-approvers."; exit 1; }
+      - name: Configuración de prod
+        run: deploy/scripts/load-env.sh prod >> "$GITHUB_ENV"
+      - name: Prod configurado
+        run: '[ -n "$AWS_ROLE" ] || { echo "::error::AWS_ROLE vacío en deploy/envs/prod.env."; exit 1; }'
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ env.AWS_ROLE }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52 # v3.0.0
+        with:
+          version: 3.x
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Deploy a prod (verifica el SHA-256 del bundle)
+        run: task deploy:run ENV=prod LOCK=deploy/envs/prod.lock
+      - name: Smoke
+        run: task deploy:smoke
+
+  # Si prod falla, vuelve a publicar el release anterior y abre el PR que alinea el lock.
+  revert:
+    needs: deploy
+    if: failure()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          token: ${{ steps.app-token.outputs.token }}
+      - name: Lock anterior
+        id: prev
+        run: |
+          if git show HEAD^1:deploy/envs/prod.lock > "$RUNNER_TEMP/prev.lock" 2>/dev/null; then
+            echo "tag=$(sed -n 's/^RELEASE_TAG=//p' "$RUNNER_TEMP/prev.lock")" >> "$GITHUB_OUTPUT"
+            deploy/scripts/load-env.sh prod >> "$GITHUB_ENV"
+          else
+            echo "::warning::No hay un prod.lock anterior: primer deploy fallido, nada que revertir."
+          fi
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        if: steps.prev.outputs.tag != ''
+        with:
+          role-to-assume: ${{ env.AWS_ROLE }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52 # v3.0.0
+        if: steps.prev.outputs.tag != ''
+        with:
+          version: 3.x
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publica el release anterior y abre el PR de reversión
+        if: steps.prev.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PREV: ${{ steps.prev.outputs.tag }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          task deploy:run ENV=prod LOCK="$RUNNER_TEMP/prev.lock"
+          cat > "$RUNNER_TEMP/body.md" <<BODY
+          Falló el deploy a prod: $RUN_URL
+
+          Se volvió a publicar \`$PREV\`. Este PR devuelve \`deploy/envs/prod.lock\` a ese release.
+          BODY
+          deploy/scripts/open-pr.sh "deploy/revert-prod-$GITHUB_RUN_ID" "revert(deploy): prod vuelve a $PREV" "$RUNNER_TEMP/body.md" \
+            "deploy/envs/prod.lock=$RUNNER_TEMP/prev.lock"

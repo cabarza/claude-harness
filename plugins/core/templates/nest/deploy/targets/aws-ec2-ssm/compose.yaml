@@ -1,0 +1,29 @@
+# Servicio en el host. host.sh lo copia a /opt/<proyecto>/<repo>/ y define IMAGE (por digest, desde el lock),
+# SECRETS_FILE (secretos de SSM en tmpfs) y NETWORK (red compartida con la BD y Caddy).
+name: @@REPO@@
+services:
+  api:
+    image: ${IMAGE:?}
+    env_file: ["${SECRETS_FILE:?}"]
+    environment:
+      NODE_ENV: production
+    ports: ["127.0.0.1:${HOST_PORT:-3000}:3000"]   # solo loopback: Caddy publica 443
+    networks: [app]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 20s
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+networks:
+  app:
+    name: ${NETWORK:?}
+    external: true

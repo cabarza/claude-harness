@@ -120,6 +120,10 @@ describe('CI, secretos e infraestructura (§11, §17, §18)', () => {
     'terraform destroy',
     'tofu state rm aws_instance.app',
     'aws ssm send-command --instance-ids i-1 --document-name AWS-RunShellScript',
+    'task deploy:run ENV=prod LOCK=deploy/envs/prod.lock',
+    'task infra:bootstrap',
+    'deploy/targets/aws-ec2-ssm/run.sh staging x.lock',
+    'bash ./deploy/targets/aws-s3-cloudfront/run.sh prod deploy/envs/prod.lock',
     'aws secretsmanager get-secret-value --secret-id prod/db',
     'aws ssm get-parameter --name /prod/db --with-decryption',
     'aws ec2 terminate-instances --instance-ids i-1',
@@ -171,6 +175,9 @@ describe('CI, secretos e infraestructura (§11, §17, §18)', () => {
 
   const allowed = [
     'tofu plan -out plan.bin',
+    'task deploy:smoke',
+    'task release:verify IMAGE=app:local',
+    'shellcheck deploy/targets/aws-ec2-ssm/run.sh',
     'aws ec2 describe-instances',
     'aws sts get-caller-identity',
     'kubectl --context kind-dev apply -f x.yaml',

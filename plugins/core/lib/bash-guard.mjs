@@ -326,9 +326,41 @@ function harnessRule({ argv }, ctx) {
   return null;
 }
 
+// ---------- labels de aprobación (los pone una persona) ----------
+// `spec-changed` y `snapshots-approved` aprueban cambios en tests bloqueados o snapshots (§19).
+// Si el agente los pone, se aprueba a sí mismo: los pone una persona en el PR.
+const APPROVAL_LABELS = /\b(spec-changed|snapshots-approved)\b/;
+function approvalLabelRule({ argv, env }) {
+  if (Object.keys(env ?? {}).some((k) => k === 'HARNESS_LABELS' || k === 'HARNESS_PR')) {
+    return deny('`HARNESS_LABELS`/`HARNESS_PR` los fija la CI con los labels del PR; el agente no los define (§19).');
+  }
+  const b = basename(argv[0] ?? '');
+  if (['export', 'declare', 'typeset', 'set'].includes(b) && argv.slice(1).some((a) => /^(HARNESS_LABELS|HARNESS_PR)=/.test(a))) {
+    return deny('`HARNESS_LABELS`/`HARNESS_PR` los fija la CI con los labels del PR; el agente no los define (§19).');
+  }
+  const hi = argv.findIndex((a) => /(^|\/)harness(\.mjs)?$/.test(a));
+  if (hi !== -1 && argv[hi + 1] === 'test-integrity' && argv.includes('--labels')) {
+    return deny('`test-integrity --labels` simula labels de aprobación; los pone una persona en el PR (§19).');
+  }
+  if (b !== 'gh') return null;
+  const [, group, action] = argv;
+  const rest = argv.slice(3).join(' ');
+  const labelArgs = argv.slice(3).filter((a, i, arr) => ['--label', '-l', '--add-label'].includes(arr[i - 1]) || /^--(add-)?label=/.test(a));
+  if (group === 'label' && ['create', 'edit', 'clone'].includes(action) && APPROVAL_LABELS.test(rest)) {
+    return deny('Los labels de aprobación (`spec-changed`, `snapshots-approved`) los crea y pone una persona (§19).');
+  }
+  if (['pr', 'issue'].includes(group) && ['create', 'edit'].includes(action) && labelArgs.some((a) => APPROVAL_LABELS.test(a))) {
+    return deny('Los labels de aprobación (`spec-changed`, `snapshots-approved`) los pone una persona en el PR (§19). Pídeselo con el motivo.');
+  }
+  if (group === 'api' && /\/labels\b/.test(argv.join(' ')) && APPROVAL_LABELS.test(argv.join(' '))) {
+    return deny('Los labels de aprobación (`spec-changed`, `snapshots-approved`) los pone una persona en el PR (§19).');
+  }
+  return null;
+}
+
 // ---------- ejecución remota de scripts ----------
 export function pipeToShell(command) {
   return /\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(ba|z|da)?sh\b/.test(command);
 }
 
-const RULES = [gitRule, ghRule, otherCiRule, infraRule, dbRule, fileRule, testRule, pnpmRule, harnessRule];
+const RULES = [gitRule, ghRule, otherCiRule, infraRule, dbRule, fileRule, testRule, pnpmRule, harnessRule, approvalLabelRule];

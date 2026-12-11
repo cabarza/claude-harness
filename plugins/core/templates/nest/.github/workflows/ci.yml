@@ -3,6 +3,8 @@ on:
   push:
     branches-ignore: [main]
   pull_request:
+    # labeled/unlabeled: el label que pone una persona (spec-changed, snapshots-approved) vuelve a correr test-integrity
+    types: [opened, synchronize, reopened, labeled, unlabeled]
 permissions:
   contents: read
 concurrency:
@@ -13,6 +15,9 @@ jobs:
     runs-on: ubuntu-latest
     env:
       BASE: origin/${{ github.base_ref || 'develop' }}
+      # Labels del PR para test-integrity; solo en la corrida del PR se exigen las reglas que aprueba un label
+      HARNESS_PR: ${{ github.event_name == 'pull_request' && '1' || '' }}
+      HARNESS_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

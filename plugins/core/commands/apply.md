@@ -27,4 +27,10 @@ Implementa el change `$ARGUMENTS` según la propuesta aprobada en el hub de spec
 
 Si un subagente devuelve `pendientes` que cambian la spec, detén las oleadas y propón el ajuste de la propuesta a la persona.
 
+**Tests bloqueados que hay que cambiar** (p. ej. un test anterior contradice un SC nuevo):
+1. Pide la aprobación a la persona con el motivo. Sin aprobación no lo tocas.
+2. Registra el cambio en la spec (en el hub, un `MODIFIED Requirements` en el change) y modifica el test. Déjalo en `.harness/locked-tests`: un test aprobado sigue bloqueado.
+3. Fuera de la CI del PR, `harness test-integrity` lo informa como **pendiente** y no bloquea el push. Al abrir el PR, pide a la persona que ponga el label `spec-changed`. La CI del PR falla hasta que lo pone.
+4. Nunca pones tú el label ni defines `HARNESS_LABELS`: el hook lo bloquea, porque sería aprobarte a ti mismo.
+
 Los worktrees de los subagentes viven en `.claude/worktrees/` (ignorado por git). Nunca uses `git add -A` en la raíz mientras existan; bórralos (`git worktree remove`) cuando su rama esté integrada, antes de `/verify` (ESLint y otros linters los recorren).

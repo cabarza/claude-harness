@@ -196,6 +196,12 @@ function infraRule({ argv, env }) {
     if (rest[0] === 'buildx' && rest.includes('--push')) return deny('Publicar imágenes lo hace la CI (§18).');
     if (rest[0] === 'login') return ask('Login a un registry: las credenciales no deben pasar por el agente.');
   }
+  // Despliegue por plantilla (§31): lo corren cd-*.yml con el rol OIDC del ambiente.
+  if (b === 'task' && rest.some((a) => /^(deploy:run|infra:bootstrap)$/.test(a))) {
+    return deny('`task deploy:run` lo corre la CI (cd-*.yml) y `task infra:bootstrap` una persona (§18, §31).');
+  }
+  const script = ['bash', 'sh', 'zsh', 'source', '.'].includes(b) ? rest.find((a) => !a.startsWith('-')) : argv[0];
+  if (script && /(^|\/)deploy\/targets\/[^/]+\/(run|host)\.sh$/.test(script)) return deny('Los targets de deploy los ejecuta la CI (§18, §31).');
   if (b === 'crane' && ['copy', 'cp', 'push', 'tag', 'append', 'mutate', 'delete', 'rebase'].includes(rest[0])) return deny('Operaciones de registry las hace la CI.');
   if (b === 'cosign' && ['sign', 'attest', 'sign-blob'].includes(rest[0])) return deny('Firmar y atestar artefactos lo hace la CI.');
   if (b === 'eas') {

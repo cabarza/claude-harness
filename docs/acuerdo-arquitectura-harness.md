@@ -836,3 +836,19 @@ El objetivo es liberar valor al usuario lo antes posible. Reglas:
 | V5 | **Hitos de usuario** | Los hitos del plan se expresan por lo que el usuario puede hacer (beta cerrada, piloto), no por capas terminadas |
 
 Guía para revisar o reordenar un backlog: skill `engagement-bootstrap`, `references/backlog-vertical.md`.
+
+## 31. Plantillas de despliegue (decisión del 2026-12-10)
+Concretan §18 para repos privados en GitHub Free. Las genera `harness scaffold` (capas `deploy-common`, `deploy-container`, `deploy-static` y el tipo `tofu`).
+
+| # | Decisión | Efecto |
+| --- | --- | --- |
+| D1 | **Cada repo despliega lo suyo** | `cd-dev.yml`, `cd-staging.yml` y `cd-prod.yml` en cada repo, con su propio `deploy/envs/<ambiente>.lock`. El esquema se promueve antes que la API (§29 P3): la E2E de release de la API usa la imagen de migraciones desplegada en staging, que el repo de esquema registra en SSM (`/<proyecto>/<ambiente>/deploy/<repo>`) |
+| D2 | **Ambientes staging y prod; dev opcional** | Sin `AWS_ROLE` en `deploy/envs/<ambiente>.env`, el workflow de ese ambiente termina con un aviso. Así un repo sin infraestructura no falla |
+| D3 | **Evidencia de verificación = tag inmutable** | Sustituye la attestation cosign de §18 y §25. ECR con tags inmutables: `cd-staging` pone el tag de release al digest solo tras `task release:verify`; `cd-prod` exige que ese tag apunte al digest del lock. En sitios estáticos, el bundle es un asset del release de GitHub y el lock lleva su SHA-256. Motivo: cosign keyless publica en Rekor (log público) el nombre del repo privado, y las attestations de GitHub exigen Enterprise en repos privados. cosign sigue disponible para repos públicos |
+| D4 | **Sin environments de GitHub** | En privado Free no hay reviewers requeridos. El gate de prod es el PR de promoción (lo abre la CI con el token de la GitHub App, lo mergea una persona), `.github/prod-approvers` comprobado en el job y la trust policy por `sub` |
+| D5 | **`sub` OIDC con repo, ref y workflow** | Una persona personaliza el claim de cada repo: `gh api -X PUT repos/<owner>/<repo>/actions/oidc/customization/sub -F use_default=false -f 'include_claim_keys[]=repo' -f 'include_claim_keys[]=ref' -f 'include_claim_keys[]=job_workflow_ref'`. Los roles (módulo `github-oidc`) solo aceptan `develop` + `cd-dev.yml`, tags + `cd-staging.yml` y `main` + `cd-prod.yml` |
+| D6 | **Web estática con configuración en runtime** | Un solo bundle para todos los ambientes; `deploy/config/<ambiente>.js` define `window.__APP_CONFIG__` y se publica como `/config.js`. Nunca contiene secretos |
+| D7 | **Configuración por PR** | `deploy/deploy.env` y `deploy/envs/<ambiente>.env` no son secretos (ARN de roles, bucket, URL de smoke) y se cambian por PR. Los secretos de la aplicación viven en SSM Parameter Store (`/<proyecto>/<ambiente>/<repo>/`) y solo los lee el host |
+| D8 | **OpenTofu mínimo primero** | El tipo `tofu` trae ECR, roles OIDC por repo y ambiente, e instance profile del host. Red, EC2, Caddy, BD, S3 + CloudFront y SES van en una entrega posterior. `tofu apply` lo corre una persona |
+
+Nombres: `cd-staging.yml` reemplaza a `cd-release.yml` de §18.

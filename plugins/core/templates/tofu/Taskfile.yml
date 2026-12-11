@@ -1,0 +1,43 @@
+version: '3'
+
+vars:
+  TF_DIR: infra/tofu/providers/aws
+  # OpenTofu: binario local si existe; si no, contenedor (Podman o Docker).
+  CTR:
+    sh: echo "${CTR:-$(command -v podman >/dev/null 2>&1 && echo podman || echo docker)}"
+  TOFU:
+    sh: 'command -v tofu >/dev/null 2>&1 && echo tofu || echo "${CTR:-docker} run --rm -v $PWD:/w:Z -w /w ghcr.io/opentofu/opentofu:1.11"'
+
+tasks:
+  lint:
+    cmds:
+      - pnpm exec markdownlint-cli2 "**/*.md" "#node_modules" "#.claude" "#.terraform"
+  fmt:
+    desc: Formatea los .tf
+    cmds:
+      - '{{.TOFU}} fmt -recursive infra/tofu'
+  validate:
+    desc: fmt -check y validate sin backend (no necesita credenciales)
+    cmds:
+      - '{{.TOFU}} fmt -check -recursive infra/tofu'
+      - '{{.TOFU}} -chdir={{.TF_DIR}} init -backend=false -input=false'
+      - '{{.TOFU}} -chdir={{.TF_DIR}} validate'
+  infra:plan:
+    desc: Plan contra la cuenta (credenciales de quien lo corre o del rol de plan en la CI)
+    cmds:
+      - '{{.TOFU}} -chdir={{.TF_DIR}} init -input=false'
+      - '{{.TOFU}} -chdir={{.TF_DIR}} plan -input=false -out=tfplan'
+  infra:bootstrap:
+    desc: Aplica el plan. Solo una persona (§11, §18); el agente tiene deny para tofu apply
+    cmds:
+      - '{{.TOFU}} -chdir={{.TF_DIR}} apply -input=false tfplan'
+  verify:
+    cmds:
+      - task: lint
+      - task: validate
+  verify:changed:
+    cmds:
+      - task: verify
+  ci:
+    cmds:
+      - task: verify

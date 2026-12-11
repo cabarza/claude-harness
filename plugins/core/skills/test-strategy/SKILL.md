@@ -42,7 +42,7 @@ QA 100 % automático (§19): cada escenario `SC-*` tiene al menos un test **no t
    | PR tier medio | + integración, validador OpenAPI, Schemathesis, E2E de los SC afectados + smoke, axe, Maestro si toca móvil, reporte de mutation |
    | PR tier alto | + E2E completa con sharding, **mutation ≥ 60 %**, ZAP baseline |
    | `develop` / nightly | suite completa, ratchet de mutation |
-   | tag de release | suite completa sobre el digest final, `release-evidence.md` |
+   | tag de release | `task release:verify` sobre el digest final (`cd-staging.yml`); el tag de release en el registry es la evidencia |
 9. **Mutation testing con Stryker**, incremental sobre lo cambiado y con tope de 5 min: gate `break: 60` en tier alto; en tier medio solo reporte + ratchet en `develop`; los primeros 5 PRs calibran y solo avisan. Bajar `thresholds` lo bloquea el hook (`stryker.config.*` es config de umbral).
 10. **Flaky:** Playwright `retries: 1` + `failOnFlakyTests: true` (detecta, no deja pasar). Cuarentena por PR que mergea una persona: tag `@quarantine`, issue enlazado y caducidad de 14 días; presupuesto 2 % de la suite o 5 tests; si caduca, la CI falla. Nunca reintentar para "hacerlo pasar" ni `sleep`.
 11. **Datos sintéticos:** factories con semilla fija (faker-js); cada test crea sus datos vía API o factory. Seeds de E2E solo en `changelog/seeds/e2e/*.sql` con `context:e2e`, que el changelog maestro de prod **no incluye**; `task db:update` sin `--contexts` falla. Nunca datos reales.

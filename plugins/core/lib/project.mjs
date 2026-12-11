@@ -13,7 +13,7 @@ export const ROLES = {
   infra: 'infraestructura como código',
   other: 'otro',
 };
-export const STACKS = ['nest', 'expo', 'liquibase', 'astro', 'docs', 'other'];
+export const STACKS = ['nest', 'expo', 'liquibase', 'astro', 'docs', 'tofu', 'other'];
 export const KEY_RE = /^[A-Z][A-Z0-9]{1,9}$/;
 
 /**

@@ -1,0 +1,45 @@
+# Abre el PR de promoción develop → main (§16, §18). Al mergearlo (una persona, con merge commit, sin squash),
+# release-please prepara el release. Se lanza a mano o con el cron de abajo.
+name: promote-main
+on:
+  workflow_dispatch:
+  # schedule:
+  #   - cron: '0 13 * * 1'   # lunes 10:00 en Chile (UTC-3)
+permissions:
+  contents: read
+jobs:
+  open-pr:
+    runs-on: ubuntu-latest
+    steps:
+      # Token de la GitHub App de release (§29 P8): un PR creado con GITHUB_TOKEN no dispararía la CI.
+      - id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-pull-requests: write
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: PR develop → main
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          if [ -z "$(git log --no-merges --format=%h origin/main..origin/develop)" ]; then
+            echo "::notice::develop no tiene commits nuevos respecto de main."
+            exit 0
+          fi
+          open=$(gh pr list --base main --head develop --state open --json number --jq '.[0].number // empty')
+          if [ -n "$open" ]; then
+            echo "::notice::Ya existe el PR de promoción #$open."
+            exit 0
+          fi
+          gh pr create --base main --head develop --title "chore: promover develop a main" --body "$(cat <<'BODY'
+          Promoción de `develop` a `main`. Mérgealo con **merge commit** (no squash) para conservar los commits:
+          release-please los lee para calcular la versión y el CHANGELOG.
+
+          - [ ] CI de `develop` en verde
+          - [ ] Cambios de esquema ya promovidos antes que los de la API (§29 P3)
+          BODY
+          )"

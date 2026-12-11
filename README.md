@@ -41,7 +41,7 @@ isolation:
 
 | Hook | Efecto |
 |------|--------|
-| `PreToolUse` (Bash) | **Bloquea:**<br>• push a `main`/`develop`, `--force` y tags<br>• `gh pr merge`/approve<br>• releases, workflows y secretos de GitHub<br>• `tofu apply`<br>• push de imágenes<br>• Liquibase/psql contra BD no local<br>• lectura de `.env` y credenciales<br>• escritura de archivos protegidos<br><br>**Pide confirmación:**<br>• `curl \| sh`<br>• npm/yarn en repos pnpm<br>• `--update-snapshots`<br>• `--force-with-lease` |
+| `PreToolUse` (Bash) | **Bloquea:**<br>• push a `main`/`develop`, `--force` y tags<br>• `gh pr merge`/approve<br>• releases, workflows y secretos de GitHub<br>• `tofu apply`, `task deploy:run` y `task infra:bootstrap`<br>• push de imágenes<br>• Liquibase/psql contra BD no local<br>• lectura de `.env` y credenciales<br>• escritura de archivos protegidos<br><br>**Pide confirmación:**<br>• `curl \| sh`<br>• npm/yarn en repos pnpm<br>• `--update-snapshots`<br>• `--force-with-lease` |
 | `PreToolUse` (archivos) | **Bloquea:**<br>• secretos<br>• editar `CHANGELOG.md`, `*.lock` de deploy, `CODEOWNERS` y `prod-approvers`<br>• cambiar `version` de `package.json`<br>• `.only` o `.skip` sin issue<br>• bajar umbrales de cobertura o mutation<br>• editar tests bloqueados<br><br>**Pide confirmación:**<br>• workflows, IaC y deploy<br>• migraciones destructivas |
 | Engagement | **Bloquea:**<br>• rutas fuera de `root`<br>• repos con remotes de otro cliente<br>• todo, si el perfil es inválido (fail closed) |
 | `SessionStart` | Inyecta el cliente, la rama y las reglas de integración |
@@ -57,6 +57,20 @@ Los hooks dan feedback temprano y no son la barrera de seguridad. Las barreras r
 
 El parser de shell hace lo que puede, pero no cubre todos los casos.
 
+## Despliegue
+
+`harness scaffold` deja en cada repo desplegable (`nest`, `liquibase`, `expo`, `astro`) los workflows `cd-dev.yml`, `cd-staging.yml` y `cd-prod.yml`, y la carpeta `deploy/`:
+
+| Archivo | Contenido |
+|---------|-----------|
+| `deploy/deploy.env` | Target, nombre de imagen, plataforma, proyecto, registry y región (no secretos) |
+| `deploy/envs/<ambiente>.env` | Rol OIDC, bucket o distribución y URL de smoke del ambiente. Sin `AWS_ROLE`, ese ambiente no se despliega |
+| `deploy/envs/<ambiente>.lock` | Lo desplegado (tag y digest o SHA-256). Solo lo escriben los workflows |
+| `deploy/targets/<target>/` | `aws-ec2-ssm` (contenedores por SSM, sin SSH) o `aws-s3-cloudfront` (sitio estático) |
+| `deploy/config/<ambiente>.js` | Solo web: configuración pública en runtime (`window.__APP_CONFIG__`) |
+
+El tipo `tofu` crea el repo de infraestructura con ECR, los roles OIDC por repo y ambiente, y el instance profile del host. Las decisiones están en el acuerdo, §31; el flujo de release, en la guía (Flujo C).
+
 ## CLI `harness`
 
 | Comando | Uso |
@@ -70,7 +84,7 @@ El parser de shell hace lo que puede, pero no cubre todos los casos.
 | `harness tracker get\|related\|transition\|comment\|link <KEY>` | Jira sin LLM: lee tickets y sus relacionados con PII redactada y los mueve (§20) |
 | `harness ci-logs [--run] [--branch]` | Solo el paso fallido de la CI, truncado y redactado |
 | `harness project [show\|key\|repos\|current\|specs\|check]` | Clave del tracker y repos del proyecto (nombre, rol, stack, ruta) definidos en el perfil |
-| `harness scaffold [<tipo>] --dest <dir> [--var K=V]` | Plantillas del repo (CI, Taskfile, lefthook, release-please, compose…) sin sobrescribir; toma clave, nombre y tipo del perfil |
+| `harness scaffold [<tipo>] --dest <dir> [--var K=V]` | Plantillas del repo (CI, Taskfile, lefthook, release-please, compose, despliegue…) sin sobrescribir; toma clave, nombre y tipo del perfil. Tipos: `nest`, `liquibase`, `expo`, `astro`, `docs`, `tofu` |
 
 ## Comandos y subagentes
 

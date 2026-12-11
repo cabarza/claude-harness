@@ -1,10 +1,10 @@
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { run, mergePackageJson, render } from '../../plugins/core/scripts/scaffold.mjs';
+import { run, mergePackageJson, render, slugify } from '../../plugins/core/scripts/scaffold.mjs';
 import { checkReadme } from '../../plugins/core/scripts/readme-check.mjs';
 import { fakeCtx } from '../helpers/fake-ctx.mjs';
 import { walk } from '../../plugins/core/scripts/_util.mjs';
@@ -15,7 +15,7 @@ const tmp = () => { const d = mkdtempSync(join(tmpdir(), 'harness-scaffold-')); 
 const VARS = ['--var', 'PROJECT=Acme', '--var', 'REPO=acme-back', '--var', 'DESCRIPTION=API de Acme', '--var', 'TICKET_KEY=PROJ', '--var', 'HUB_REPO=acme-docs'];
 
 describe('harness scaffold', () => {
-  for (const type of ['nest', 'expo', 'liquibase', 'astro', 'docs']) {
+  for (const type of ['nest', 'expo', 'liquibase', 'astro', 'docs', 'tofu']) {
     test(`${type}: genera archivos sin variables pendientes y con README válido`, async () => {
       const dest = tmp();
       const f = fakeCtx(dest, {});
@@ -31,6 +31,39 @@ describe('harness scaffold', () => {
       assert.ok(existsSync(join(dest, '.release-please-manifest.json')), 'el manifiesto inicial va en el bootstrap');
     });
   }
+
+  test('despliegue: capas por tipo, scripts ejecutables, actions fijadas por SHA y slug del proyecto', async () => {
+    assert.equal(slugify('Ácme Pagos SpA'), 'acme-pagos-spa');
+    const kinds = { nest: 'aws-ec2-ssm', liquibase: 'aws-ec2-ssm', expo: 'aws-s3-cloudfront', astro: 'aws-s3-cloudfront' };
+    for (const [type, target] of Object.entries(kinds)) {
+      const dest = tmp();
+      const f = fakeCtx(dest, {});
+      assert.equal(await run([type, '--dest', dest, ...VARS, '--var', 'PROJECT=Acme Pagos'], f.ctx), 0, f.stdout + f.stderr);
+      for (const w of ['cd-dev', 'cd-staging', 'cd-prod', 'promote-main', 'sync-develop']) {
+        const yml = readFileSync(join(dest, '.github', 'workflows', `${w}.yml`), 'utf8');
+        for (const m of yml.matchAll(/uses: ([^\s]+)/g)) assert.match(m[1], /@[0-9a-f]{40}$/, `${type}/${w}: ${m[1]} sin SHA`);
+        assert.doesNotMatch(yml, /run:[^\n]*\$\{\{\s*(steps|needs|github\.(head_ref|event))/, `${type}/${w}: expresiones en run (usa env)`);
+      }
+      const env = readFileSync(join(dest, 'deploy', 'deploy.env'), 'utf8');
+      assert.match(env, new RegExp(`^TARGET=${target}\\b`, 'm'));
+      assert.match(env, /^PROJECT_SLUG=acme-pagos\b/m);
+      for (const sh of ['deploy/scripts/load-env.sh', 'deploy/scripts/smoke.sh', 'deploy/scripts/open-pr.sh', `deploy/targets/${target}/run.sh`]) {
+        assert.ok(statSync(join(dest, sh)).mode & 0o100, `${type}: ${sh} no es ejecutable`);
+      }
+      for (const e of ['dev', 'staging', 'prod']) assert.match(readFileSync(join(dest, 'deploy', 'envs', `${e}.env`), 'utf8'), /^AWS_ROLE=/m);
+      assert.match(readFileSync(join(dest, 'Taskfile.yml'), 'utf8'), /deploy: \.\/deploy\/Taskfile\.yml/);
+      const loaded = spawnSync('deploy/scripts/load-env.sh', ['staging'], { cwd: dest, encoding: 'utf8' });
+      assert.equal(loaded.status, 0, loaded.stderr);
+      assert.match(loaded.stdout, /^DEPLOY_ENV=staging$/m);
+      assert.match(loaded.stdout, /^AWS_ROLE=$/m);
+      assert.doesNotMatch(loaded.stdout, /#/, 'sin comentarios en $GITHUB_ENV');
+    }
+    const tofu = tmp();
+    assert.equal(await run(['tofu', '--dest', tofu, ...VARS], fakeCtx(tofu, {}).ctx), 0);
+    assert.ok(!existsSync(join(tofu, 'deploy')), 'el repo de infraestructura no despliega');
+    assert.match(readFileSync(join(tofu, 'infra', 'tofu', 'modules', 'ecr', 'main.tf'), 'utf8'), /image_tag_mutability = "IMMUTABLE"/);
+    assert.match(readFileSync(join(tofu, 'infra', 'tofu', 'modules', 'github-oidc', 'main.tf'), 'utf8'), /job_workflow_ref:/);
+  });
 
   test('no sobrescribe y fusiona package.json sin tocar la versión', async () => {
     const dest = tmp();

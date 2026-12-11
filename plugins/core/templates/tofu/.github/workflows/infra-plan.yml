@@ -1,0 +1,34 @@
+# `tofu plan` en cada PR que toca infra/ (§18). Necesita un rol de solo lectura (AWS_ROLE_PLAN, variable del repo)
+# y el backend remoto. Sin AWS_ROLE_PLAN no corre. El apply lo hace una persona (task infra:bootstrap).
+name: infra-plan
+on:
+  pull_request:
+    paths: ['infra/**']
+permissions:
+  contents: read
+jobs:
+  plan:
+    if: vars.AWS_ROLE_PLAN != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_PLAN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_wrapper: false
+      - name: Plan
+        working-directory: infra/tofu/providers/aws
+        run: |
+          tofu init -input=false
+          tofu plan -input=false -no-color -lock=false | tee "$RUNNER_TEMP/plan.txt"
+      - name: Plan en el resumen del job
+        run: |
+          { echo '```'; tail -c 60000 "$RUNNER_TEMP/plan.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

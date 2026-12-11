@@ -1,0 +1,11 @@
+# Estado remoto en S3 con bloqueo nativo (OpenTofu >= 1.10). Copia a backend.tf tras crear el bucket
+# (una persona, una vez; con versionado y cifrado). Sin backend.tf, el estado queda local: no lo versiones.
+terraform {
+  backend "s3" {
+    bucket       = "<bucket-de-estado>"
+    key          = "@@PROJECT_SLUG@@/aws.tfstate"
+    region       = "us-east-1"
+    encrypt      = true
+    use_lockfile = true
+  }
+}

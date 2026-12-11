@@ -1,0 +1,15 @@
+# Copia a terraform.tfvars (no se versiona). Valores del proyecto; nada secreto.
+region       = "us-east-1"
+project      = "@@PROJECT_SLUG@@"
+github_owner = "<org-o-usuario>"
+
+repos = [
+  # { name = "<repo-migraciones>", kind = "container", envs = ["staging", "prod"] },
+  # { name = "<repo-api>",         kind = "container", envs = ["staging", "prod"] },
+  # { name = "<repo-web>",         kind = "static",    envs = ["staging", "prod"] },
+]
+
+# Solo para repos static, cuando existan el bucket y la distribución:
+# static_targets = {
+#   "<repo-web>/staging" = { bucket_arn = "arn:aws:s3:::<bucket>", distribution_arn = "arn:aws:cloudfront::<cuenta>:distribution/<id>" }
+# }

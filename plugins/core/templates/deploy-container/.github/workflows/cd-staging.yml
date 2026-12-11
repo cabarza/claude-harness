@@ -1,0 +1,153 @@
+# Release a staging (§18, §31). Lo dispara el tag que crea release-please al mergear su PR en main.
+# Build único por digest → escaneo y SBOM → verificación de release sobre ese digest → marca del digest con el
+# tag (evidencia para prod) → deploy a staging → smoke → PR de promoción a prod (lo mergea una persona).
+# Sin AWS_ROLE en deploy/envs/staging.env no despliega: el proyecto aún no tiene infraestructura.
+name: cd-staging
+on:
+  push:
+    tags: ['v*', '*-v[0-9]*']
+permissions:
+  contents: read
+concurrency:
+  group: cd-staging
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      deployed: ${{ steps.done.outputs.deployed }}
+      digest: ${{ steps.build.outputs.digest }}
+    env:
+      RELEASE_TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: El tag apunta a un commit de main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - name: Configuración de staging
+        run: deploy/scripts/load-env.sh staging >> "$GITHUB_ENV"
+      - name: Sin infraestructura configurada
+        if: env.AWS_ROLE == ''
+        run: echo "::notice::AWS_ROLE vacío en deploy/envs/staging.env; el release $RELEASE_TAG no se despliega."
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        if: env.AWS_ROLE != ''
+        with:
+          role-to-assume: ${{ env.AWS_ROLE }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2.2.0
+        if: env.AWS_ROLE != ''
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        if: env.AWS_ROLE != ''
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: env.AWS_ROLE != ''
+      - name: Build único (se publica por SHA; el tag de release se agrega solo si pasa la verificación)
+        id: build
+        if: env.AWS_ROLE != ''
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: ${{ env.PLATFORMS }}
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:sha-${{ github.sha }}
+          provenance: false
+      - name: Escaneo (CVE críticos con fix) y SBOM CycloneDX
+        if: env.AWS_ROLE != ''
+        env:
+          IMAGE_REF: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build.outputs.digest }}
+        run: |
+          trivy() { docker run --rm -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN -e AWS_REGION \
+            -v "$PWD:/out" docker.io/aquasec/trivy:0.77.0 "$@"; }
+          trivy image --exit-code 1 --severity CRITICAL --ignore-unfixed "$IMAGE_REF"
+          trivy image --format cyclonedx --output /out/sbom.cdx.json "$IMAGE_REF"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: env.AWS_ROLE != ''
+        with:
+          name: sbom-${{ github.ref_name }}
+          path: sbom.cdx.json
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: env.AWS_ROLE != ''
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: env.AWS_ROLE != ''
+        with:
+          node-version-file: package.json
+          cache: pnpm
+      - uses: arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52 # v3.0.0
+        if: env.AWS_ROLE != ''
+        with:
+          version: 3.x
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verificación de release sobre el digest (E2E o DB-proof)
+        if: env.AWS_ROLE != ''
+        env:
+          IMAGE_REF: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build.outputs.digest }}
+        run: |
+          pnpm install --frozen-lockfile
+          task release:verify IMAGE="$IMAGE_REF"
+      - name: Marca el digest con el tag de release (evidencia de verificación para prod)
+        if: env.AWS_ROLE != ''
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: docker buildx imagetools create -t "$REGISTRY/$IMAGE_NAME:$RELEASE_TAG" "$REGISTRY/$IMAGE_NAME@$DIGEST"
+      - name: Deploy a staging
+        if: env.AWS_ROLE != ''
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          printf 'RELEASE_TAG=%s\nIMAGE_DIGEST=%s\n' "$RELEASE_TAG" "$DIGEST" > "$RUNNER_TEMP/release.lock"
+          task deploy:run ENV=staging LOCK="$RUNNER_TEMP/release.lock"
+          # Digest desplegado por ambiente: lo leen otros repos (p. ej. la E2E de la API usa la imagen de migraciones).
+          aws ssm put-parameter --overwrite --type String --name "/$PROJECT_SLUG/staging/deploy/$IMAGE_NAME" --value "$DIGEST" > /dev/null
+      - name: Smoke
+        if: env.AWS_ROLE != ''
+        run: task deploy:smoke
+      - id: done
+        if: env.AWS_ROLE != ''
+        run: echo "deployed=true" >> "$GITHUB_OUTPUT"
+
+  promote:
+    needs: release
+    if: needs.release.outputs.deployed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # Token de la GitHub App de release (§29 P8): un PR creado con GITHUB_TOKEN no dispararía la CI.
+      - id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          token: ${{ steps.app-token.outputs.token }}
+      - name: PR de promoción a prod
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          DIGEST: ${{ needs.release.outputs.digest }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          printf 'RELEASE_TAG=%s\nIMAGE_DIGEST=%s\n' "$RELEASE_TAG" "$DIGEST" > "$RUNNER_TEMP/release.lock"
+          cat > "$RUNNER_TEMP/body.md" <<BODY
+          Promueve \`$RELEASE_TAG\` a prod con el mismo digest que pasó la verificación y está en staging.
+
+          - Digest: \`$DIGEST\`
+          - Run de staging: $RUN_URL
+
+          Al mergear, \`cd-prod.yml\` comprueba que quien mergea está en \`.github/prod-approvers\` y que el digest
+          tiene el tag \`$RELEASE_TAG\` en el registry, y despliega.
+
+          - [ ] Staging revisado
+          - [ ] Notas del release revisadas
+          BODY
+          deploy/scripts/open-pr.sh "deploy/prod-$RELEASE_TAG" "chore(deploy): promover $RELEASE_TAG a prod" "$RUNNER_TEMP/body.md" \
+            "deploy/envs/staging.lock=$RUNNER_TEMP/release.lock" "deploy/envs/prod.lock=$RUNNER_TEMP/release.lock"

@@ -1,6 +1,6 @@
 {
   "name": "claude-harness",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "private": true,
   "type": "module",
   "description": "Marketplace de plugins de Claude Code para desarrollo SDD multirepo (FDE)",

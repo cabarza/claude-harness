@@ -14,3 +14,11 @@ reports/
 .harness-cli/
 # Bitácora local del harness
 .harness/audit/
+
+# Despliegue y OpenTofu
+deploy/out/
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+tfplan

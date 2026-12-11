@@ -159,10 +159,12 @@ develop ──► feature/PROJ-123-login-otp            (padre, efímera)
 | 1 | Mergea el **PR de promoción `develop → main`** (lo abre `promote-main.yml`) | — |
 | 2 | — | release-please abre el **PR de release** (versión semver + `CHANGELOG.md`) |
 | 3 | Mergea el PR de release | Se crea el tag `vX.Y.Z` |
-| 4 | — | `cd-release.yml`: **build único** → SBOM y firma → **suite E2E completa sobre ese digest** → attestation → deploy a **staging** (incluye la migración Liquibase en el host) → abre el **PR de promoción a prod** (`deploy/envs/prod.lock`) |
-| 5 | Revisa `release-evidence.md` y **mergea el PR de promoción** (debes estar en `.github/prod-approvers`) | `cd-prod.yml` despliega **el mismo digest** a prod → smoke de solo lectura |
-| 6 | — | Si el healthcheck falla: vuelve al digest anterior y abre un PR que revierte el lock |
-| 7 | — | `sync-develop.yml` hace el back-merge `main → develop` |
+| 4 | — | `cd-staging.yml` de cada repo: **build único** → escaneo y SBOM → `task release:verify` **sobre ese digest** (DB-proof en el repo de esquema, E2E en la API, Playwright en la web) → tag de release en el registry (la evidencia) → deploy a **staging** → smoke → abre el **PR de promoción a prod** (`deploy/envs/prod.lock`) |
+| 5 | Revisa staging y **mergea el PR de promoción** (debes estar en `.github/prod-approvers`). Primero el repo de esquema, después la API y al final la web | `cd-prod.yml` comprueba el tag de release del digest y despliega **el mismo digest** a prod → smoke |
+| 6 | — | Si el healthcheck falla: el host vuelve al digest anterior y la CI abre un PR que revierte el lock |
+| 7 | Mergea el PR `main → develop` | `sync-develop.yml` lo abre tras cada cambio en `main` |
+
+Antes del primer despliegue (una vez por proyecto, lo hace una persona): aplicar el OpenTofu del repo de infraestructura (`harness scaffold tofu`), personalizar el `sub` OIDC de cada repo (acuerdo §31 D5), copiar los outputs (`AWS_ROLE`, `REGISTRY`) a `deploy/` de cada repo por PR, cargar los secretos en SSM y crear `.github/prod-approvers`.
 
 **Fix urgente:**
 - Si `develop` es liberable, el fix es un Flujo B prioritario seguido del Flujo C.

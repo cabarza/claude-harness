@@ -1,5 +1,9 @@
 version: '3'
 
+includes:
+  # Despliegue (§18, §31): deploy:run y deploy:smoke los corre la CI, nunca el agente.
+  deploy: ./deploy/Taskfile.yml
+
 tasks:
   # --if-present / guardas: el scaffold puede ir antes que la app (nest new, create-expo-app, create astro); sin el script
   # o sin tsconfig la tarea se omite en vez de fallar. Una vez que existe la app, corre de verdad.
@@ -15,6 +19,17 @@ tasks:
   build:
     cmds:
       - pnpm astro build
+  release:build:
+    desc: Sitio único para todos los ambientes (deploy/out/site.tar.gz); config.js va aparte (deploy/config)
+    cmds:
+      - task: build
+      - rm -f dist/config.js
+      - mkdir -p deploy/out
+      - tar -czf deploy/out/site.tar.gz -C dist .
+  release:verify:
+    desc: Verificación del sitio de release (tests si existen)
+    cmds:
+      - task: test
   verify:
     cmds:
       - task: lint

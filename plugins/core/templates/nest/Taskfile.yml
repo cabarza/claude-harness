@@ -6,6 +6,10 @@ vars:
   CTR:
     sh: echo "${CTR:-$(command -v podman >/dev/null 2>&1 && echo podman || echo docker)}"
 
+includes:
+  # Despliegue (§18, §31): deploy:run y deploy:smoke los corre la CI, nunca el agente.
+  deploy: ./deploy/Taskfile.yml
+
 tasks:
   # --if-present / guardas: el scaffold puede ir antes que la app (nest new, create-expo-app, create astro); sin el script
   # o sin tsconfig la tarea se omite en vez de fallar. Una vez que existe la app, corre de verdad.
@@ -69,6 +73,20 @@ tasks:
   image:
     cmds:
       - '{{.CTR}} build -t @@REPO@@:local .'
+  release:verify:
+    desc: E2E de release sobre la imagen publicada (IMAGE por digest) con las migraciones desplegadas en staging (solo CI)
+    requires:
+      vars: [IMAGE]
+    vars:
+      SCHEMA_IMAGE:
+        sh: deploy/scripts/schema-image.sh staging
+    env:
+      API_IMAGE: '{{.IMAGE}}'
+      LIQUIBASE_IMAGE: '{{.SCHEMA_IMAGE}}'
+    cmds:
+      - '{{.CTR}} compose -f compose.e2e.yaml up -d --wait --no-build'
+      - defer: '{{.CTR}} compose -f compose.e2e.yaml down -v'
+      - pnpm run --if-present test:e2e --ci
   ci:
     desc: Lo que corre la CI en cada push/PR
     cmds:

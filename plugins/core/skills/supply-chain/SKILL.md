@@ -23,14 +23,14 @@ Todo lo que entra al build está fijado (lockfile, SHA, digest), inventariado (S
 3. **Renovate** (app gratuita o self-hosted con su action) mantiene lockfile, digests y SHAs con PRs normales que mergea una persona. Sin automerge en `main`/`develop` (§28 U1).
 4. **Escaneo en cada PR:** `pnpm audit --audit-level high` y `osv-scanner` sobre el lockfile; `trivy fs`/`trivy config` sobre el repo; `gitleaks` sobre el diff. En el build: `trivy image` sobre el digest.
 5. **Gate de merge:** bloquea CVE **crítico con fix disponible** (`--severity CRITICAL --ignore-unfixed --exit-code 1`). Lo demás se reporta y se registra; una excepción es un archivo de ignore con justificación, ticket y fecha de vencimiento, revisado por CODEOWNERS.
-6. **SBOM CycloneDX** por imagen (syft o el SBOM de buildx), publicado como artefacto y como attestation del digest.
-7. **Firma y provenance en la CI:** cosign keyless (OIDC de Actions, `id-token: write`) sobre el digest + provenance de BuildKit (`--provenance=mode=max`). Objetivo SLSA L2. El agente tiene deny para `cosign sign|attest`, `docker|podman push` y `crane copy`.
-8. **Verificar antes de promover:** `cd-staging` y `cd-prod` ejecutan `cosign verify`/`verify-attestation` con identidad fija (repo + workflow) antes de desplegar.
+6. **SBOM CycloneDX** por imagen (Trivy o syft), publicado como artefacto del run de `cd-staging` (y como attestation del digest donde se usa cosign).
+7. **Evidencia de release (acuerdo §31 D3):** en repos privados, la evidencia es el tag de release inmutable en ECR, que `cd-staging` pone solo tras `task release:verify`; en sitios estáticos, el SHA-256 del asset del release en el lock. cosign keyless (OIDC de Actions) + provenance solo en repos públicos: Rekor es un log público y publicaría el nombre de un repo privado. El agente tiene deny para `cosign sign|attest`, `docker|podman push` y `crane copy`.
+8. **Verificar antes de promover:** `cd-prod` comprueba que el tag de release apunta al digest del lock (o el SHA-256 del bundle) antes de desplegar. Con cosign, `cosign verify`/`verify-attestation` con identidad fija (repo + workflow).
 9. **Secretos filtrados:** si gitleaks encuentra algo, no se "limpia" el historial ni se lee el valor: se avisa a la persona para revocar/rotar y se documenta el nombre en el PR.
 10. **Solo herramientas libres** (§24): syft, Trivy, OSV-Scanner, gitleaks, cosign, Renovate, Semgrep CE.
 
 ## Patrón
-Pasos de `_build-image.yml` (los ejecuta la CI):
+Firma con cosign en repos **públicos** (en privados, ver regla 7; los pasos de build están en `cd-staging.yml` de la plantilla):
 
 ```yaml
 permissions: { contents: read, packages: write, id-token: write }   # id-token para OIDC y cosign keyless

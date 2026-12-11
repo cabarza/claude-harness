@@ -5,10 +5,11 @@ services:
     environment: { POSTGRES_DB: app, POSTGRES_USER: app, POSTGRES_PASSWORD: e2e-only }
     healthcheck: { test: ["CMD-SHELL", "pg_isready -U app"], interval: 2s, retries: 30 }
   migrate:
-    image: @@LIQUIBASE_IMAGE@@
+    image: ${LIQUIBASE_IMAGE:-@@LIQUIBASE_IMAGE@@}   # en release: la imagen de migraciones desplegada en staging
     depends_on: { db: { condition: service_healthy } }
     command: ["--url=jdbc:postgresql://db:5432/app", "--username=app", "--password=e2e-only", "--changelog-file=changelog/db.changelog-e2e.yaml", "--contexts=e2e", "update"]
   api:
+    image: ${API_IMAGE:-@@REPO@@:e2e}    # en release: la imagen publicada, por digest (sin reconstruir)
     build: .
     depends_on: { migrate: { condition: service_completed_successfully } }
     environment:

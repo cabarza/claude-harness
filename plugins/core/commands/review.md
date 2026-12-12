@@ -12,7 +12,7 @@ Revisa el cambio de la rama padre actual antes de integrarlo a `develop`.
    - `db-migration-reviewer`: si cambian los changelogs de Liquibase.
    - `pipeline-security-reviewer`: si cambian workflows, Dockerfiles, compose, IaC o el deploy.
 4. **Code review.** Ejecuta `/code-review` sobre el diff si el tier es medio o alto, o si la persona lo pide.
-5. **Consolidación.** Reúne los findings en una tabla única ordenada por severidad. Los de severidad alta se corrigen en la rama, o se justifican, antes de abrir el PR.
+5. **Consolidación.** Reúne los findings en una tabla única ordenada por severidad. Los de severidad alta se corrigen en la rama, o se justifican, antes de abrir el PR. Si una corrección exige tocar un test bloqueado, sigue el procedimiento de `/apply` (aprobación de la persona por archivo y por cambio, `MODIFIED` en la spec y label `spec-changed`).
 6. **PR** (se omite con `--no-pr`). Abre el PR `feature/<TICKET>-<slug>` → `develop` con `gh pr create`.
    - Título en Conventional Commits.
    - Cuerpo con resumen, `Refs: <TICKET>`, tier, escenarios SC cubiertos, bloque de datos y checklist de checks.

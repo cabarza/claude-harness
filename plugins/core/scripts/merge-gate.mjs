@@ -1,0 +1,182 @@
+// harness merge-gate: decide si el bot puede mergear un PR (acuerdo §32 S2).
+// No mergea nada ni llama a GitHub: recibe los hechos de GitHub por flags y calcula el resto
+// con git y con los demás subcomandos (intent, triage, test-integrity, spec-coverage).
+import { existsSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { resolveBase, git } from '../lib/git.mjs';
+import { parseCli, UsageError, writeJson, matchGlob } from './_util.mjs';
+import { run as runIntent } from './intent.mjs';
+import { run as runTriage, isTest, tierRank, maxTier } from './triage.mjs';
+import { run as runIntegrity } from './test-integrity.mjs';
+import { computeCoverage, findReports, parseJUnit } from './spec-coverage.mjs';
+
+const HELP = `Uso: harness merge-gate --head-ref <rama> --base-ref <rama> --checks green|red|pending [opciones] [--json]
+
+Decide si un PR se puede mergear sin una persona. Salidas (exit):
+  merge    (0)  se cumplen todas las condiciones
+  wait     (3)  faltan checks por terminar
+  blocked  (1)  algo falló y se corrige (CI roja, test-integrity, cobertura, borrador, label de bloqueo)
+  human    (4)  requiere una persona (tier alto, fuera del alcance, intent sin aprobar, PR no automatizable)
+
+  --head-ref / --base-ref   ramas del PR (feature/<id>--<parte> → feature/<id>, o feature/<id> → develop)
+  --checks <estado>         estado de los checks de GitHub, calculado por el workflow
+  --draft                   el PR es borrador
+  --changes-requested       hay una revisión que pide cambios
+  --labels a,b              labels del PR (HARNESS_LABELS para test-integrity)
+  --hub <dir>               checkout del repo de specs. Sin --hub, este repo es el hub
+  --reports <dir|glob>      reportes JUnit (repetible) para comprobar los escenarios del PR
+  --json                    salida JSON
+Un PR hacia main nunca es automatizable (§32 S7).
+`;
+
+export const BLOCK_LABELS = ['no-merge-bot', 'do-not-merge', 'hold', 'wip'];
+const CHILD_RE = /^feature\/([A-Z][A-Z0-9]+-\d+-[a-z0-9-]+)--([a-z0-9-]+)$/;
+const PARENT_RE = /^feature\/([A-Z][A-Z0-9]+-\d+-[a-z0-9-]+)$/;
+
+/** Tipo de PR y change-id a partir de las ramas. */
+export function classifyPr(head, base) {
+  let m = CHILD_RE.exec(head);
+  if (m && base === `feature/${m[1]}`) return { kind: 'child', id: m[1], part: m[2] };
+  m = head.includes('--') ? null : PARENT_RE.exec(head);
+  if (m && base === 'develop') return { kind: 'parent', id: m[1], part: null };
+  return { kind: null };
+}
+
+/** Filas de la tabla "Plan de hijos": [{hijo, rutas[], escenarios[]}]. */
+export function planRows(proposal) {
+  const sec = /^##\s+Plan de hijos\s*$/mi.exec(proposal);
+  if (!sec) return [];
+  const lines = proposal.slice(sec.index + sec[0].length).split(/^##\s/m)[0].split('\n').filter((l) => l.trim().startsWith('|'));
+  if (lines.length < 3) return [];
+  const cells = (l) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+  const head = cells(lines[0]).map((c) => c.toLowerCase());
+  const iR = head.findIndex((c) => c.startsWith('ruta'));
+  const iE = head.findIndex((c) => c.startsWith('escenario'));
+  if (iR === -1) return [];
+  const list = (c) => (c ? [...(c.match(/`([^`]+)`/g) ?? []).map((t) => t.slice(1, -1)), ...(/`/.test(c) ? [] : c.split(/[,;]/).map((t) => t.trim()))] : []).filter((t) => t && t !== '—' && t !== '-');
+  return lines.slice(2).map((l) => {
+    const c = cells(l);
+    return { hijo: c[0] ?? '', rutas: list(c[iR]), escenarios: iE === -1 ? [] : [...new Set((c[iE] ?? '').match(/SC-[A-Z0-9]+-\d+(-\d+)?/g) ?? [])] };
+  });
+}
+
+const hasGlob = (s) => /[*?{]/.test(s);
+export const inScope = (file, pattern) => {
+  if (hasGlob(pattern)) return matchGlob(file, pattern);
+  const p = pattern.replace(/\/+$/, '');
+  return file === p || file.startsWith(`${p}/`);
+};
+
+/** Patrones permitidos y escenarios exigidos para este PR. */
+export function scopeFor({ kind, part, rows }) {
+  const own = kind === 'child' ? rows.filter((r) => r.hijo.includes(`--${part}`)) : [];
+  const used = own.length ? own : rows;
+  return { patterns: [...new Set(used.flatMap((r) => r.rutas))], rows: used };
+}
+
+const capture = async (fn, argv, cwd, env) => {
+  let out = '';
+  const code = await fn(argv, { cwd, env, stdout: { write: (s) => { out += s; } }, stderr: { write: (s) => { out += s; } } });
+  return { code, out };
+};
+const json = (t) => { try { return JSON.parse(t); } catch { return null; } };
+
+export async function evaluate(o, ctx) {
+  const items = [];
+  let human = false; let blocked = false; let wait = false;
+  const add = (id, ok, detail, kind = 'blocked') => {
+    items.push({ id, ok, detail });
+    if (!ok) { if (kind === 'human') human = true; else if (kind === 'wait') wait = true; else blocked = true; }
+  };
+  const verdict = () => (human ? 'human' : blocked ? 'blocked' : wait ? 'wait' : 'merge');
+  const pr = classifyPr(o['head-ref'], o['base-ref']);
+  if (!pr.kind) {
+    add('elegible', false, `${o['head-ref']} → ${o['base-ref']} no es un PR hijo → padre ni padre → develop; lo mergea una persona.`, 'human');
+    return { decision: verdict(), items };
+  }
+  add('elegible', true, `${pr.kind === 'child' ? `hijo --${pr.part}` : 'padre'} del change ${pr.id}`);
+
+  // Estado de GitHub
+  const labels = (o.labels ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  const blockers = labels.filter((l) => BLOCK_LABELS.includes(l));
+  if (o.draft) add('borrador', false, 'El PR es un borrador.');
+  if (blockers.length) add('labels', false, `Label de bloqueo: ${blockers.join(', ')}.`);
+  if (o['changes-requested']) add('revision', false, 'Hay una revisión que pide cambios.');
+  if (o.checks === 'red') add('checks', false, 'Hay checks fallidos.');
+  else if (o.checks === 'pending') add('checks', false, 'Faltan checks por terminar.', 'wait');
+  else add('checks', true, 'Checks en verde.');
+
+  const hubDir = o.hub ? resolve(ctx.cwd, o.hub) : ctx.cwd;
+  const inHub = !o.hub;
+  const changeDir = join(hubDir, 'openspec', 'changes', pr.id);
+  if (!existsSync(join(changeDir, 'proposal.md'))) {
+    add('intent', false, `No encuentro el change ${pr.id} en el hub (${changeDir}).`, 'human');
+    return { decision: verdict(), items };
+  }
+  const iv = json((await capture(runIntent, ['verify', '--change', changeDir, '--json'], ctx.cwd, ctx.env)).out);
+  add('intent', Boolean(iv?.ok), iv?.ok ? `Aprobado por ${iv.approved_by}.` : (iv?.reason ?? 'No pude verificar el intent.'), 'human');
+
+  const proposal = readFileSync(join(changeDir, 'proposal.md'), 'utf8');
+  const base = resolveBase({ cwd: ctx.cwd, base: `origin/${o['base-ref']}`, env: ctx.env });
+  // Solo lo commiteado: lo que el workflow deje sin trackear (reportes, checkouts auxiliares) no es parte del PR.
+  const files = (git(['diff', '--name-only', '--merge-base', base, 'HEAD'], { cwd: ctx.cwd, allowFail: true }) ?? '').split('\n').filter(Boolean);
+
+  // Tier: el mayor entre el de la propuesta y el del diff (solo sube)
+  const declared = /\*\*Tier:\*\*\s*(bajo|medio|alto)/i.exec(proposal)?.[1]?.toLowerCase() ?? 'alto';
+  const tri = json((await capture(runTriage, ['--base', base, '--json'], ctx.cwd, ctx.env)).out);
+  const tier = maxTier(declared, tri?.tier ?? 'alto');
+  add('tier', tierRank(tier) <= tierRank('medio'), `Tier ${tier} (propuesta: ${declared}; diff: ${tri?.tier ?? 'desconocido'}).${tierRank(tier) > 1 ? ' El tier alto lo revisa una persona.' : ''}`, 'human');
+
+  // Alcance aprobado
+  const rows = planRows(proposal);
+  const baseline = inHub ? [`openspec/changes/${pr.id}/**`] : ['.harness/locked-tests'];
+  let scope = { patterns: [], rows: [] };
+  if (!inHub) {
+    scope = scopeFor({ ...pr, rows });
+    if (!scope.patterns.length) add('alcance', false, 'El plan de hijos no declara rutas para este PR.', 'human');
+  }
+  const outside = files.filter((f) => !baseline.some((p) => inScope(f, p)) && !(!inHub && isTest(f)) && !scope.patterns.some((p) => inScope(f, p)));
+  if (inHub || scope.patterns.length) add('alcance', outside.length === 0, outside.length ? `Fuera del alcance aprobado: ${outside.slice(0, 8).join(', ')}${outside.length > 8 ? '…' : ''}.` : `${files.length} archivo(s), todos dentro del plan de hijos.`, 'human');
+
+  // test-integrity con los labels del PR (los pone una persona)
+  const ti = json((await capture(runIntegrity, ['--base', base, '--json'], ctx.cwd, { ...ctx.env, CI: 'true', HARNESS_PR: '1', HARNESS_LABELS: labels.join(',') })).out);
+  add('test-integrity', Boolean(ti?.ok), ti?.ok ? 'Sin tests debilitados.' : `Violaciones: ${(ti?.violations ?? [{ detail: 'no se pudo ejecutar' }]).map((v) => (v.rule ? `${v.rule} en ${v.path}` : v.detail)).slice(0, 4).join('; ')}`);
+
+  // Escenarios del PR con test en verde (no aplica al repo de specs)
+  if (!inHub) {
+    const required = [...new Set(scope.rows.flatMap((r) => r.escenarios))];
+    const reports = o.reports?.length ? findReports(ctx.cwd, o.reports) : [];
+    if (!required.length) add('escenarios', false, 'El plan de hijos no lista los escenarios de este PR.', 'human');
+    else if (!reports.length) add('escenarios', false, 'Sin reportes JUnit: no se pudo comprobar que los escenarios tengan test.', 'human');
+    else {
+      const cases = reports.flatMap((f) => { try { return parseJUnit(readFileSync(f, 'utf8')); } catch { return []; } });
+      const cov = computeCoverage({ scenarios: required, testcases: cases });
+      const bad = [...cov.missing, ...cov.failing];
+      add('escenarios', bad.length === 0, bad.length ? `Sin test en verde: ${bad.join(', ')}.` : `${required.length} escenario(s) con test en verde.`);
+    }
+  }
+  return { decision: verdict(), items, tier, change: pr.id, kind: pr.kind };
+}
+
+const EXIT = { merge: 0, wait: 3, blocked: 1, human: 4 };
+
+export async function run(argv, ctx) {
+  try {
+    const o = parseCli(argv, {
+      'head-ref': { type: 'string' }, 'base-ref': { type: 'string' }, checks: { type: 'string' }, draft: { type: 'boolean' },
+      'changes-requested': { type: 'boolean' }, labels: { type: 'string' }, hub: { type: 'string' }, reports: { type: 'string', multiple: true }, json: { type: 'boolean' },
+    });
+    if (o.help) { ctx.stdout.write(HELP); return 0; }
+    if (!o['head-ref'] || !o['base-ref']) throw new UsageError('Faltan --head-ref y --base-ref.');
+    if (!['green', 'red', 'pending'].includes(o.checks)) throw new UsageError('--checks debe ser green, red o pending.');
+    const r = await evaluate(o, ctx);
+    if (o.json) writeJson(ctx.stdout, r);
+    else {
+      ctx.stdout.write(`${r.decision.toUpperCase()}\n${r.items.map((i) => `${i.ok ? '✔' : '✘'} ${i.id}: ${i.detail}`).join('\n')}\n`);
+    }
+    return EXIT[r.decision];
+  } catch (e) {
+    ctx.stderr.write(`harness merge-gate: ${e.message}\n`);
+    return e instanceof UsageError ? 2 : 1;
+  }
+}

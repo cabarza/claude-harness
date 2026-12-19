@@ -19,6 +19,7 @@ const COMMANDS = {
   project: 'project.mjs',
   secrets: 'secrets.mjs',
   intent: 'intent.mjs',
+  'merge-gate': 'merge-gate.mjs',
 };
 
 function usage() {

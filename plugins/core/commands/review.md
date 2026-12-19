@@ -17,4 +17,4 @@ Revisa el cambio de la rama padre actual antes de integrarlo a `develop`.
    - Título en Conventional Commits.
    - Cuerpo con resumen, `Refs: <TICKET>`, tier, escenarios SC cubiertos, bloque de datos y checklist de checks.
    - Ejecuta `harness tracker transition <TICKET> "In Review"` y `harness tracker link <TICKET> <url del PR> --title "PR"`.
-7. **Recordatorio a la persona:** el merge lo hace ella, después de comprobar que los checks están en verde. En GitHub Free no hay checks requeridos (§28 U3).
+7. **Merge:** lo hace el merge bot si `harness merge-gate` lo permite (tier bajo o medio, intent aprobado, checks en verde, diff dentro del plan). En tier alto, o si el bot comenta que requiere una persona, avisa a la persona para que revise y mergee. En GitHub Free no hay checks requeridos (§28 U3): el bot y el gate son la disciplina, no una barrera de servidor.

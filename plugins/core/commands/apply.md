@@ -12,7 +12,7 @@ Implementa el change `$ARGUMENTS` según la propuesta aprobada en el hub de spec
 **Tier bajo:** un solo agente (tú) con TDD: primero el test que falla, después la implementación. Sin fan-out. Sigue en el paso 4.
 
 **Tier medio o alto (oleadas):**
-1. **Contrato (bloqueante).** Si el change toca la API, lanza `contract-author` en la rama `…--contrato` del repo productor. Cuando termine, una persona revisa y mergea el PR hijo → padre. Desde ese momento el contrato queda congelado.
+1. **Contrato (bloqueante).** Si el change toca la API, lanza `contract-author` en la rama `…--contrato` del repo productor. Cuando termine, el PR hijo → padre lo mergea el merge bot si `harness merge-gate` lo permite (§32 S2); si no, una persona. Desde ese momento el contrato queda congelado.
 2. **Tests.** Lanza `test-writer` por modo (`unit`, `int`, `e2e-web`, `e2e-mobile`).
    - Como máximo 3 en paralelo, solo si sus rutas son disjuntas. Sin `--parallel`, se ejecutan en secuencia.
    - Los tests en rojo **no se pushean**: el pre-push corre `verify:changed` y fallaría a propósito (no se salta con `LEFTHOOK=0` ni `--no-verify`). Integra localmente cada rama de tests en la rama `--<parte>` del implementer, ejecuta `harness lock-tests add <archivos>` y commitea `.harness/locked-tests` ahí. El push de esa rama se hace cuando la implementación está en verde.
@@ -22,7 +22,7 @@ Implementa el change `$ARGUMENTS` según la propuesta aprobada en el hub de spec
    - El orden lo marca la dependencia: `schema` → `api` → `app`.
 4. **PRs.** Por cada hijo, abre un PR hijo → padre con `gh pr create --base feature/<TICKET>-<slug>`.
    - Título en Conventional Commits; cuerpo con `Refs: <TICKET>` y los SC que cubre.
-   - **No mergeas.** Lo hace una persona (§28 U1).
+   - **No mergeas.** Lo hace el merge bot cuando `harness merge-gate` da `merge` (intent aprobado, checks en verde, tier bajo o medio, diff dentro del plan de hijos); si da `human`, lo hace una persona (§32 S2). Para que el bot pueda comprobar el alcance, las rutas de cada hijo del plan deben ser exactas y tus commits no salirse de ellas.
 5. **Resumen** en una tabla con estas columnas: hijo, rama, PR, tests (verde o rojo) y pendientes de cada subagente.
 
 Si un subagente devuelve `pendientes` que cambian la spec, detén las oleadas y propón el ajuste de la propuesta a la persona.

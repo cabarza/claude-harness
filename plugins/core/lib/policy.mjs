@@ -25,6 +25,7 @@ export function protectedFileReason(p) {
   if (b === '.release-please-manifest.json') return 'Las versiones las mantiene release-please.';
   if (/(^|\/)deploy\/envs\/[^/]+\.lock$/.test(n)) return 'Los *.lock de deploy los cambia el workflow de promoción; un humano lo mergea.';
   if (/(^|\/)\.github\/prod-approvers$/.test(n)) return 'La lista de aprobadores de prod la mantiene una persona.';
+  if (/(^|\/)openspec\/changes\/(archive\/)?[^/]+\/approval\.json$/.test(n)) return 'approval.json lo escribe la CI cuando una persona aprueba el intent (`intent-approved`).';
   if (b === 'CODEOWNERS') return 'CODEOWNERS lo mantiene una persona.';
   if (/(^|\/)\.harness\/locked-tests$/.test(n)) return 'Los tests bloqueados se gestionan con `harness lock-tests` (solo el orquestador).';
   return null;

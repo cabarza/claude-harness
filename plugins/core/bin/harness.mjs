@@ -18,6 +18,7 @@ const COMMANDS = {
   scaffold: 'scaffold.mjs',
   project: 'project.mjs',
   secrets: 'secrets.mjs',
+  intent: 'intent.mjs',
 };
 
 function usage() {

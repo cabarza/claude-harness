@@ -105,10 +105,23 @@ describe('harness intent', () => {
 
 describe('guardas del intent (§32 S1)', () => {
   const d = (c) => evaluateBash(c, { currentBranch: 'feature/X-1-a', protectedBranches: ['main', 'develop'] }).decision;
-  test('el agente no aprueba su propio intent', () => {
+  test('el agente no ejecuta approve', () => {
     assert.equal(d('harness intent approve --by yo --change x'), 'deny');
-    assert.equal(d('gh pr edit 3 --add-label intent-approved'), 'deny');
-    assert.equal(d('gh label create intent-approved'), 'deny');
+  });
+  test('el label intent-approved lo puede poner el agente, pero siempre pide confirmación', () => {
+    assert.equal(d('gh pr edit 3 --add-label intent-approved'), 'ask');
+    assert.equal(d('gh pr edit 3 --add-label=intent-approved'), 'ask');
+    assert.equal(d('gh pr create --label intent-approved --title x'), 'ask');
+    assert.equal(d('gh label create intent-approved'), 'ask');
+    assert.equal(d('gh api repos/o/r/issues/3/labels -f "labels[]=intent-approved"'), 'ask');
+  });
+  test('spec-changed y snapshots-approved siguen siendo solo de una persona', () => {
+    assert.equal(d('gh pr edit 3 --add-label spec-changed'), 'deny');
+    assert.equal(d('gh pr edit 3 --add-label snapshots-approved'), 'deny');
+    assert.equal(d('gh pr edit 3 --add-label spec-changed --add-label intent-approved'), 'deny');
+  });
+  test('otros labels pasan', () => {
+    assert.equal(d('gh pr edit 3 --add-label bug'), null);
   });
   test('hash, check y verify pasan', () => {
     for (const c of ['hash', 'check', 'verify']) assert.equal(d(`harness intent ${c} --change x`), null);

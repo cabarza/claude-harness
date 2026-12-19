@@ -236,3 +236,18 @@ describe('plantilla merge-bot.yml', () => {
     }
   });
 });
+
+describe('plantillas de workflows: expresiones válidas', () => {
+  // Funciones que existen en las expresiones de GitHub Actions (no hay split, lower, etc.).
+  const FUNCS = new Set(['contains', 'startsWith', 'endsWith', 'format', 'join', 'toJSON', 'fromJSON', 'hashFiles', 'success', 'always', 'cancelled', 'failure']);
+  test('merge-bot.yml e intent-approval.yml solo usan funciones de Actions', async () => {
+    const { readFileSync } = await import('node:fs');
+    for (const f of ['common/.github/workflows/merge-bot.yml', 'docs/.github/workflows/intent-approval.yml']) {
+      const y = readFileSync(new URL(`../../plugins/core/templates/${f}`, import.meta.url), 'utf8');
+      for (const m of y.matchAll(/\$\{\{([\s\S]*?)\}\}/g)) {
+        const expr = m[1].replace(/'[^']*'/g, '');
+        for (const fn of expr.matchAll(/([A-Za-z_][\w]*)\s*\(/g)) assert.ok(FUNCS.has(fn[1]), `${f}: función desconocida ${fn[1]}() en ${m[0].trim()}`);
+      }
+    }
+  });
+});

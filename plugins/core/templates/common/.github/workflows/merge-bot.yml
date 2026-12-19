@@ -29,14 +29,25 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      # Repos a los que el token debe llegar: este y el hub (si es otro). Las expresiones de Actions no tienen `split`.
+      - id: repos
+        env:
+          HUB_REPO: ${{ vars.HUB_REPO }}
+          THIS_REPO: ${{ github.event.repository.name }}
+        run: |
+          hub="${HUB_REPO#*/}"
+          {
+            echo 'list<<EOF'
+            echo "$THIS_REPO"
+            if [ -n "$hub" ] && [ "$hub" != "$THIS_REPO" ]; then echo "$hub"; fi
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
       - id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.MERGE_APP_CLIENT_ID }}
           private-key: ${{ secrets.MERGE_APP_PRIVATE_KEY }}
-          repositories: |
-            ${{ github.event.repository.name }}
-            ${{ vars.HUB_REPO && split(vars.HUB_REPO, '/')[1] || github.event.repository.name }}
+          repositories: ${{ steps.repos.outputs.list }}
           permission-contents: write
           permission-pull-requests: write
           permission-checks: read

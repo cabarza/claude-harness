@@ -7,7 +7,7 @@ Implementa el change `$ARGUMENTS` según la propuesta aprobada en el hub de spec
 - **Como máximo 3 subagentes a la vez**, cada uno en su propio worktree (`isolation: worktree`).
 - Contexto mínimo para cada uno: propuesta, contrato, sus rutas y sus SC.
 
-**Precondiciones:** la propuesta existe y la aprobó una persona; si el tier es alto, el threat model está validado. Si falta algo, detente.
+**Precondiciones:** ejecuta `harness intent verify --change <carpeta del change en el hub>`: la propuesta existe y una persona aprobó su intent (`intent-approved`). Si sale con error (falta la aprobación o el intent cambió después), detente y pide la aprobación; no edites la propuesta para "arreglarlo" en silencio, porque invalida la aprobación; si el tier es alto, el threat model está validado. Si falta algo, detente.
 
 **Tier bajo:** un solo agente (tú) con TDD: primero el test que falla, después la implementación. Sin fan-out. Sigue en el paso 4.
 

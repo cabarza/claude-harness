@@ -33,6 +33,7 @@ Una página o menos que fija **qué** cambia y **cómo se verifica** antes de to
     - Si se juntan, la historia de usuario es el ticket principal: da el change-id, la rama y los `SC-*`. Los demás van en `Tickets incluidos` y en el `Refs:` de commits y PRs.
     - Guía para elegir el conjunto: skill `engagement-bootstrap`, `references/backlog-vertical.md`.
 12. **Liberación.** La sección `Liberación` dice a qué ambiente llega el change al mergearse y cómo lo ve el usuario: visible para todos, detrás de un flag (nombre y valor por ambiente) o solo para el grupo piloto. Si el proyecto aún no tiene pipeline de despliegue, se anota como bloqueo de la liberación, no se omite la sección.
+13. **Infraestructura y configuración.** La propuesta declara qué recursos, variables y secretos crea el change, o dice `ninguna`. Es parte del intent que una persona aprueba (§32 S1); el despliegue a prod siempre se aprueba aparte. `harness intent check` exige la sección.
 
 ## Patrón
 `<repo specs>/openspec/changes/PROJ-12-presupuesto-mensual/proposal.md` (ficticio):
@@ -98,6 +99,7 @@ El sistema SHALL permitir al titular fijar un presupuesto por mes.
 - [ ] Orden de hijos respeta liquibase → back → front.
 - [ ] Es una rebanada vertical: algún SC lo observa el usuario final, o la propuesta justifica la excepción (esqueleto andante o habilitador aprobado).
 - [ ] La sección `Liberación` dice ambiente, visibilidad (todos, flag o piloto) y bloqueos.
+- [ ] La sección `Infraestructura y configuración` lista recursos, variables y secretos (o `ninguna`) y `harness intent check` pasa.
 
 ## Errores comunes
 | Error | Corrección |

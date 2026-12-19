@@ -1,0 +1,53 @@
+# Aprobación del intent (§32 S1). Una persona pone el label `intent-approved` en el PR de la propuesta;
+# este workflow valida la estructura y commitea approval.json con el hash del intent. Si el intent cambia
+# después, el hash deja de coincidir y hay que aprobar de nuevo (`harness intent verify`).
+name: intent-approval
+on:
+  pull_request:
+    types: [labeled]
+permissions:
+  contents: read
+jobs:
+  approve:
+    if: github.event.label.name == 'intent-approved' && github.event.sender.type == 'User' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+      - name: CLI harness (fijado al tag del plugin, §29 P7)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/claude-harness
+          ref: v@@HARNESS_VERSION@@
+          path: .harness-cli
+          persist-credentials: false
+      - run: echo "$GITHUB_WORKSPACE/.harness-cli/plugins/core/bin" >> "$GITHUB_PATH"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: package.json
+      - name: Aprobar el intent de los changes del PR
+        env:
+          APPROVER: ${{ github.event.sender.login }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -euo pipefail
+          changes=$(git diff --name-only "origin/$BASE...HEAD" -- 'openspec/changes/*/proposal.md' | grep -v '/archive/' | xargs -r -n1 dirname)
+          if [ -z "$changes" ]; then echo "::error::El PR no modifica ninguna propuesta."; exit 1; fi
+          for c in $changes; do
+            harness intent check --change "$c"
+            harness intent approve --change "$c" --by "$APPROVER"
+          done
+          git config user.name "intent-approval[bot]"
+          git config user.email "intent-approval@users.noreply.github.com"
+          git add openspec/changes/*/approval.json
+          git commit -m "chore(spec): aprueba el intent (${APPROVER})" -m "Refs: ${BASE}"
+          git push

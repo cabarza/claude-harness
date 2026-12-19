@@ -17,6 +17,9 @@ const COMMANDS = {
   'ci-logs': 'ci-logs.mjs',
   scaffold: 'scaffold.mjs',
   project: 'project.mjs',
+  secrets: 'secrets.mjs',
+  intent: 'intent.mjs',
+  'merge-gate': 'merge-gate.mjs',
 };
 
 function usage() {

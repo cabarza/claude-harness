@@ -329,6 +329,21 @@ function harnessRule({ argv }, ctx) {
   if (argv[idx + 1] === 'lock-tests' && ctx.isSubagent && argv.slice(idx + 2).some((a) => ['add', 'remove', 'unlock', 'clear'].includes(a))) {
     return deny('Solo el orquestador gestiona los tests bloqueados; un subagente no puede desbloquearlos (§19).');
   }
+  if (argv[idx + 1] === 'secrets') return secretsRule(argv.slice(idx + 2));
+  if (argv[idx + 1] === 'intent' && argv[idx + 2] === 'approve') return deny('`harness intent approve` lo ejecuta la CI cuando una persona pone el label `intent-approved`; el agente no aprueba su propio intent: solo la persona, con el label (§32 S1).');
+  return null;
+}
+
+// `harness secrets` (§32 S4): el agente solo consulta y genera; el valor de un secreto externo lo ingresa una persona.
+function secretsRule(args) {
+  const action = args.find((a) => !a.startsWith('-'));
+  if (action === 'set') return deny('`harness secrets set` lo ejecuta una persona en su terminal: el valor de un secreto externo no pasa por el agente (§32). Usa `harness secrets request` para decirle qué falta.');
+  if (action === 'generate') {
+    if (args.includes('--rotate')) return deny('Rotar un secreto puede romper un ambiente en uso: lo hace una persona (§32).');
+    const i = args.findIndex((a) => a === '--env' || a.startsWith('--env='));
+    const env = i === -1 ? null : (args[i].includes('=') ? args[i].split('=')[1] : args[i + 1]);
+    if (!env || /^prod(uction)?$/.test(env)) return ask('Generar secretos de producción (o de todos los ambientes) requiere tu aprobación (§32).');
+  }
   return null;
 }
 
@@ -336,6 +351,10 @@ function harnessRule({ argv }, ctx) {
 // `spec-changed` y `snapshots-approved` aprueban cambios en tests bloqueados o snapshots (§19).
 // Si el agente los pone, se aprueba a sí mismo: los pone una persona en el PR.
 const APPROVAL_LABELS = /\b(spec-changed|snapshots-approved)\b/;
+// `intent-approved` (§32 S1) sí lo puede poner el agente, pero solo con la validación explícita de la persona.
+const INTENT_LABEL = /\bintent-approved\b/;
+const INTENT_ASK = 'Poner `intent-approved` aprueba el intent del change y habilita `/apply`: confirma que revisaste la propuesta, sus escenarios, el tier, la liberación y la infraestructura y configuración (§32 S1).';
+const labelDecision = (text, denyMsg) => (APPROVAL_LABELS.test(text) ? deny(denyMsg) : INTENT_LABEL.test(text) ? ask(INTENT_ASK) : null);
 function approvalLabelRule({ argv, env }) {
   if (Object.keys(env ?? {}).some((k) => k === 'HARNESS_LABELS' || k === 'HARNESS_PR')) {
     return deny('`HARNESS_LABELS`/`HARNESS_PR` los fija la CI con los labels del PR; el agente no los define (§19).');
@@ -352,14 +371,17 @@ function approvalLabelRule({ argv, env }) {
   const [, group, action] = argv;
   const rest = argv.slice(3).join(' ');
   const labelArgs = argv.slice(3).filter((a, i, arr) => ['--label', '-l', '--add-label'].includes(arr[i - 1]) || /^--(add-)?label=/.test(a));
-  if (group === 'label' && ['create', 'edit', 'clone'].includes(action) && APPROVAL_LABELS.test(rest)) {
-    return deny('Los labels de aprobación (`spec-changed`, `snapshots-approved`) los crea y pone una persona (§19).');
+  if (group === 'label' && ['create', 'edit', 'clone'].includes(action)) {
+    const r = labelDecision(rest, 'Los labels de aprobación (`spec-changed`, `snapshots-approved`) los crea y pone una persona (§19).');
+    if (r) return r;
   }
-  if (['pr', 'issue'].includes(group) && ['create', 'edit'].includes(action) && labelArgs.some((a) => APPROVAL_LABELS.test(a))) {
-    return deny('Los labels de aprobación (`spec-changed`, `snapshots-approved`) los pone una persona en el PR (§19). Pídeselo con el motivo.');
+  if (['pr', 'issue'].includes(group) && ['create', 'edit'].includes(action)) {
+    const r = labelDecision(labelArgs.join(' '), 'Los labels de aprobación (`spec-changed`, `snapshots-approved`) los pone una persona en el PR (§19). Pídeselo con el motivo.');
+    if (r) return r;
   }
-  if (group === 'api' && /\/labels\b/.test(argv.join(' ')) && APPROVAL_LABELS.test(argv.join(' '))) {
-    return deny('Los labels de aprobación (`spec-changed`, `snapshots-approved`) los pone una persona en el PR (§19).');
+  if (group === 'api' && /\/labels\b/.test(argv.join(' '))) {
+    const r = labelDecision(argv.join(' '), 'Los labels de aprobación (`spec-changed`, `snapshots-approved`) los pone una persona en el PR (§19).');
+    if (r) return r;
   }
   return null;
 }

@@ -20,6 +20,7 @@ Nombres del MVP (acuerdo §31): `cd-dev.yml`, `cd-staging.yml` y `cd-prod.yml`, 
 | `e2e.yml` | PR según tier, `develop`, nightly condicionado | E2E en `compose.e2e.yaml` |
 | `_build-image.yml` · `_deploy.yml` | `workflow_call` | Build + SBOM + firma; deploy por target |
 | `promote-main.yml` | manual (cron opcional) | Abre el PR `develop → main` si hay commits nuevos |
+| `merge-bot.yml` | `workflow_run` de `ci` (o manual con el número del PR) | Evalúa con `harness merge-gate` y mergea hijo → padre y padre → `develop` si se cumplen todas las condiciones (§32 S2). Comenta el resultado en el PR | `contents: write`, `pull-requests: write` con el token de la GitHub App de merge | Apagable con `MERGE_BOT_ENABLED`; nunca hacia `main` |
 | `sync-develop.yml` | push a `main` | Back-merge `main → develop` por PR si `main` tiene commits que `develop` no (un push directo dispararía `guard-direct-push.yml`) |
 | `infra-plan.yml` | PR en `infra/**` (con `AWS_ROLE_PLAN`) | `tofu plan` en el resumen del job; el `apply` lo corre una persona (`task infra:bootstrap`) |
 | `nightly.yml` · `weekly.yml` | cron | Suite completa · compatibilidad Podman, mutation, k6, navegadores |

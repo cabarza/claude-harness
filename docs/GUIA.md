@@ -126,9 +126,9 @@ develop ──► feature/PROJ-123-login-otp            (padre, efímera)
 |---|---|---|---|
 | 1 | Prioriza `PROJ-123` en el tablero | — | — |
 | 2 | — | `/propose PROJ-123` | `harness tracker get` (PII redactada) → si el ticket es de una sola capa, pregunta si seguir así o juntarlo con sus tickets relacionados → triage → propuesta de 1 página o menos con bloque de datos → escenarios `SC-PROJ-123-n` → rama padre desde `develop` → ticket a *In Progress* |
-| 3 | **Aprueba la propuesta** (tier medio o alto). En tier alto, revisa también el threat model | — | — |
+| 3 | **Aprueba el intent**: validas la propuesta y pones el label `intent-approved` en su PR (cualquier tier), o se lo pides al agente: lo pone solo tras tu confirmación y el hook pide otra. Revisa escenarios, tier, liberación e infraestructura y configuración; en tier alto, también el threat model | La CI valida la propuesta y commitea `approval.json` con el hash del intent (acuerdo §32 S1) | `/apply` exige `harness intent verify` |
 | 4 | — | `/apply --parallel` | **Oleada 1:** `contract-author` (OpenAPI + codegen). **Oleada 2:** hasta 3 `test-writer` hacen commit de los tests en rojo, que quedan bloqueados. **Oleada 3:** hasta 3 `implementer` trabajan en worktrees hasta dejarlos en verde. Un hook verifica cada subagente al terminar (`SubagentStop`) |
-| 5 | **Revisa y mergea cada PR hijo → padre** | Abre un PR por hijo hacia la rama padre | La CI corre en cada push y en cada PR |
+| 5 | Solo si el bot comenta `requiere una persona` (tier alto, fuera del plan, intent sin aprobar): revisas y mergeas tú | Abre un PR por hijo hacia la rama padre. El **merge bot** (`merge-bot.yml`) los mergea cuando `harness merge-gate` da `merge` | La CI corre en cada push y en cada PR |
 | 6 | — | `/verify --e2e` | unit, integración, E2E en compose efímero, DB-proof, spec-coverage, mutation según tier |
 | 7 | — | `/review` | gitleaks, Semgrep, Spectral, oasdiff, squawk → revisores IA solo si hay hallazgos → PR padre → `develop` con título Conventional Commit; el ticket pasa a *In Review* |
 | 8 | — | Si la CI falla: `/ci-fix` | Máximo 2 intentos; después te avisa. Un job con falla de infra **lo relanzas tú** |
@@ -164,7 +164,7 @@ develop ──► feature/PROJ-123-login-otp            (padre, efímera)
 | 6 | — | Si el healthcheck falla: el host vuelve al digest anterior y la CI abre un PR que revierte el lock |
 | 7 | Mergea el PR `main → develop` | `sync-develop.yml` lo abre tras cada cambio en `main` |
 
-Antes del primer despliegue (una vez por proyecto, lo hace una persona): aplicar el OpenTofu del repo de infraestructura (`harness scaffold tofu`), personalizar el `sub` OIDC de cada repo (acuerdo §31 D5), copiar los outputs (`AWS_ROLE`, `REGISTRY`) a `deploy/` de cada repo por PR, cargar los secretos en SSM y crear `.github/prod-approvers`.
+Antes del primer despliegue (una vez por proyecto, lo hace una persona): aplicar el OpenTofu del repo de infraestructura (`harness scaffold tofu`), personalizar el `sub` OIDC de cada repo (acuerdo §31 D5), copiar los outputs (`AWS_ROLE`, `REGISTRY`) a `deploy/` de cada repo por PR, cargar los secretos en SSM (`harness secrets`, acuerdo §32) y crear `.github/prod-approvers`.
 
 **Fix urgente:**
 - Si `develop` es liberable, el fix es un Flujo B prioritario seguido del Flujo C.

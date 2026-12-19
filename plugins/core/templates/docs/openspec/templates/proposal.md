@@ -36,6 +36,15 @@
 - Visibilidad: <!-- todos, flag `<nombre>` o grupo piloto -->
 - Bloqueos:
 
+## Infraestructura y configuración
+
+<!-- "ninguna" si el change no crea ni cambia infraestructura, variables ni secretos. Una persona aprueba esto con el intent. -->
+
+- Recursos: <!-- OpenTofu: qué se crea o cambia, en qué ambiente; destroy/replace de algo con estado o IAM nuevo se marcan -->
+- Variables: <!-- no secretas, por ambiente (deploy/envs/<ambiente>.env o SSM String) -->
+- Secretos: <!-- nombre, origen (generated | external) y ambientes; el manifiesto es deploy/secrets.yaml -->
+- Prod: <!-- el despliegue o apply a prod siempre lo aprueba una persona sobre el plan (§32 S7) -->
+
 ## Plan de hijos
 
 | Hijo | Repo / capa | Rutas | Escenarios | Depende de |

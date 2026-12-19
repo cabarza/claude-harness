@@ -40,6 +40,15 @@ jobs:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - run: pnpm install --frozen-lockfile
       - run: task ci
+      - name: Reportes JUnit para el merge bot (§32 S2)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit
+          path: |
+            reports/**/*.xml
+            **/junit*.xml
+          if-no-files-found: ignore
       - name: Publicar contrato como artefacto (§29 P2)
         run: pnpm contract:bundle
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -1,0 +1,237 @@
+import { test, describe, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { run, classifyPr, planRows, inScope, scopeFor } from '../../plugins/core/scripts/merge-gate.mjs';
+import { run as intent } from '../../plugins/core/scripts/intent.mjs';
+import { tmpRepo } from '../helpers/tmp-repo.mjs';
+import { fakeCtx } from '../helpers/fake-ctx.mjs';
+
+const root = mkdtempSync(join(tmpdir(), 'harness-gate-'));
+after(() => rmSync(root, { recursive: true, force: true }));
+const ID = 'TND-7-carrito';
+
+const proposal = (tier) => `# TND-7 Carrito
+**Tier:** ${tier} · **Ticket:** TND-7
+
+## Problema
+Falta el carrito.
+
+## Alcance
+- Incluye: carrito.
+
+## Escenarios
+- SC-TND-7-1 agrega → 201
+- SC-TND-7-2 valida → 422
+
+## Datos personales
+N/A: no toca datos personales
+
+## Contrato
+- Nuevas: addItem
+
+## Liberación
+- Ambiente: dev
+
+## Infraestructura y configuración
+ninguna
+
+## Plan de hijos
+| Hijo | Repo / capa | Rutas | Escenarios | Depende de |
+|---|---|---|---|---|
+| \`--esquema\` | liquibase | \`changelog/changes/\` | SC-TND-7-1 | — |
+| \`--api\` | back | \`src/carrito/\`, \`contracts/openapi.yaml\` | SC-TND-7-1, SC-TND-7-2 | --esquema |
+`;
+
+let n = 0;
+/** Crea un hub con el change (aprobado o no) y devuelve su ruta. */
+async function hub({ tier = 'medio', approve = true } = {}) {
+  const dir = join(root, `hub${n++}`);
+  const c = join(dir, 'openspec', 'changes', ID);
+  mkdirSync(join(c, 'specs', 'carrito'), { recursive: true });
+  writeFileSync(join(c, 'proposal.md'), proposal(tier));
+  writeFileSync(join(c, 'specs', 'carrito', 'spec.md'), '#### Scenario: SC-TND-7-1 agrega\n');
+  if (approve) { const f = fakeCtx(root, { GITHUB_ACTIONS: 'true' }); assert.equal(await intent(['approve', '--by', 'cabarza', '--change', c], f.ctx), 0, f.stderr); }
+  return dir;
+}
+
+function junit(dir, names) {
+  mkdirSync(join(dir, 'reports'), { recursive: true });
+  const cases = names.map(([n, st]) => `<testcase classname="carrito" name="${n}">${st === 'failed' ? '<failure/>' : ''}</testcase>`).join('');
+  writeFileSync(join(dir, 'reports', 'junit.xml'), `<testsuite>${cases}</testsuite>`);
+}
+
+/** Repo de código con la rama hija ya commiteada sobre origin/feature/<id>. */
+function codeRepo(changes) {
+  const r = tmpRepo({ files: { 'src/carrito/.keep': '', 'README.md': 'x' } });
+  r.run('branch', `feature/${ID}`);
+  r.run('update-ref', `refs/remotes/origin/feature/${ID}`, 'HEAD');
+  r.run('update-ref', 'refs/remotes/origin/develop', 'HEAD');
+  r.run('switch', '-q', '-c', `feature/${ID}--api`);
+  for (const [p, c] of Object.entries(changes)) r.write(p, c);
+  r.commit('feat: carrito');
+  return r;
+}
+
+const gate = async (repo, hubDir, extra = [], { checks = 'green', head = `feature/${ID}--api`, base = `feature/${ID}` } = {}) => {
+  const f = fakeCtx(repo.dir, {});
+  const argv = ['--head-ref', head, '--base-ref', base, '--checks', checks, '--json', ...(hubDir ? ['--hub', hubDir] : []), ...extra];
+  const code = await run(argv, f.ctx);
+  return { code, ...JSON.parse(f.stdout || '{}'), err: f.stderr };
+};
+const failed = (r) => r.items.filter((i) => !i.ok).map((i) => i.id);
+
+describe('piezas', () => {
+  test('classifyPr', () => {
+    assert.deepEqual(classifyPr(`feature/${ID}--api`, `feature/${ID}`), { kind: 'child', id: ID, part: 'api' });
+    assert.deepEqual(classifyPr(`feature/${ID}`, 'develop'), { kind: 'parent', id: ID, part: null });
+    assert.equal(classifyPr(`feature/${ID}`, 'main').kind, null);
+    assert.equal(classifyPr('develop', 'main').kind, null);
+    assert.equal(classifyPr(`feature/${ID}--api`, 'develop').kind, null);
+  });
+  test('planRows lee rutas y escenarios', () => {
+    const rows = planRows(proposal('medio'));
+    assert.deepEqual(rows.map((r) => r.hijo), ['`--esquema`', '`--api`']);
+    assert.deepEqual(rows[1].rutas, ['src/carrito/', 'contracts/openapi.yaml']);
+    assert.deepEqual(rows[1].escenarios, ['SC-TND-7-1', 'SC-TND-7-2']);
+  });
+  test('inScope: directorios, archivos y globs', () => {
+    assert.ok(inScope('src/carrito/a.ts', 'src/carrito/'));
+    assert.ok(inScope('src/carrito/a.ts', 'src/carrito'));
+    assert.ok(!inScope('src/carritos/a.ts', 'src/carrito'));
+    assert.ok(inScope('contracts/openapi.yaml', 'contracts/openapi.yaml'));
+    assert.ok(inScope('src/a/b.ts', 'src/**/*.ts'));
+  });
+  test('scopeFor usa la fila del hijo; sin fila, la unión', () => {
+    const rows = planRows(proposal('medio'));
+    assert.deepEqual(scopeFor({ kind: 'child', part: 'esquema', rows }).patterns, ['changelog/changes/']);
+    assert.equal(scopeFor({ kind: 'child', part: 'contrato', rows }).patterns.length, 3);
+    assert.equal(scopeFor({ kind: 'parent', part: null, rows }).patterns.length, 3);
+  });
+});
+
+describe('merge-gate: repo de código', () => {
+  test('todo en regla → merge', async () => {
+    const h = await hub(); const r = codeRepo({ 'src/carrito/cart.ts': 'export const a = 1;\n', 'src/carrito/cart.spec.ts': 'test("SC-TND-7-1", () => {});\n' });
+    junit(r.dir, [['SC-TND-7-1 agrega', 'passed'], ['SC-TND-7-2 valida', 'passed']]);
+    const res = await gate(r, h, ['--reports', 'reports']);
+    assert.equal(res.decision, 'merge', JSON.stringify(res.items ?? res.err));
+    assert.equal(res.code, 0);
+    r.cleanup();
+  });
+  test('archivo fuera del alcance → human', async () => {
+    const h = await hub(); const r = codeRepo({ 'src/carrito/cart.ts': 'a\n', 'src/otro/x.ts': 'b\n' });
+    junit(r.dir, [['SC-TND-7-1', 'passed'], ['SC-TND-7-2', 'passed']]);
+    const res = await gate(r, h, ['--reports', 'reports']);
+    assert.equal(res.decision, 'human'); assert.ok(failed(res).includes('alcance')); assert.equal(res.code, 4);
+    r.cleanup();
+  });
+  test('tier alto declarado → human', async () => {
+    const h = await hub({ tier: 'alto' }); const r = codeRepo({ 'src/carrito/cart.ts': 'a\n' });
+    junit(r.dir, [['SC-TND-7-1', 'passed'], ['SC-TND-7-2', 'passed']]);
+    const res = await gate(r, h, ['--reports', 'reports']);
+    assert.equal(res.decision, 'human'); assert.ok(failed(res).includes('tier'));
+    r.cleanup();
+  });
+  test('el tier del diff sube el de la propuesta', async () => {
+    const h = await hub(); const r = codeRepo({ 'src/carrito/cart.ts': 'a\n', 'contracts/openapi.yaml': "openapi: 3.1.0\nsecurity:\n  - bearer: []\n" });
+    junit(r.dir, [['SC-TND-7-1', 'passed'], ['SC-TND-7-2', 'passed']]);
+    const res = await gate(r, h, ['--reports', 'reports']);
+    assert.ok(res.items.find((i) => i.id === 'tier').detail.includes('diff:'));
+    r.cleanup();
+  });
+  test('intent sin aprobar → human', async () => {
+    const h = await hub({ approve: false }); const r = codeRepo({ 'src/carrito/cart.ts': 'a\n' });
+    const res = await gate(r, h);
+    assert.equal(res.decision, 'human'); assert.ok(failed(res).includes('intent'));
+    r.cleanup();
+  });
+  test('intent modificado después de aprobar → human', async () => {
+    const h = await hub(); writeFileSync(join(h, 'openspec', 'changes', ID, 'proposal.md'), proposal('medio').replace('Falta el carrito.', 'Otra cosa.'));
+    const r = codeRepo({ 'src/carrito/cart.ts': 'a\n' });
+    assert.equal((await gate(r, h)).decision, 'human');
+    r.cleanup();
+  });
+  test('checks rojos → blocked; pendientes → wait', async () => {
+    const h = await hub(); const r = codeRepo({ 'src/carrito/cart.ts': 'a\n' });
+    junit(r.dir, [['SC-TND-7-1', 'passed'], ['SC-TND-7-2', 'passed']]);
+    assert.equal((await gate(r, h, ['--reports', 'reports'], { checks: 'red' })).decision, 'blocked');
+    const w = await gate(r, h, ['--reports', 'reports'], { checks: 'pending' });
+    assert.equal(w.decision, 'wait'); assert.equal(w.code, 3);
+    r.cleanup();
+  });
+  test('borrador, label de bloqueo y revisión con cambios → blocked', async () => {
+    const h = await hub(); const r = codeRepo({ 'src/carrito/cart.ts': 'a\n' });
+    junit(r.dir, [['SC-TND-7-1', 'passed'], ['SC-TND-7-2', 'passed']]);
+    for (const extra of [['--draft'], ['--labels', 'bug,hold'], ['--changes-requested']]) {
+      assert.equal((await gate(r, h, ['--reports', 'reports', ...extra])).decision, 'blocked', extra.join(' '));
+    }
+    r.cleanup();
+  });
+  test('escenario sin test en verde → blocked; sin reportes → human', async () => {
+    const h = await hub(); const r = codeRepo({ 'src/carrito/cart.ts': 'a\n' });
+    junit(r.dir, [['SC-TND-7-1', 'passed'], ['SC-TND-7-2', 'failed']]);
+    const res = await gate(r, h, ['--reports', 'reports']);
+    assert.equal(res.decision, 'blocked'); assert.match(res.items.find((i) => i.id === 'escenarios').detail, /SC-TND-7-2/);
+    assert.equal((await gate(r, h)).decision, 'human');
+    r.cleanup();
+  });
+  test('un test debilitado → blocked', async () => {
+    const h = await hub(); const r = codeRepo({ 'src/carrito/cart.ts': 'a\n', 'src/carrito/cart.spec.ts': 'it.only("x", () => {});\n' });
+    junit(r.dir, [['SC-TND-7-1', 'passed'], ['SC-TND-7-2', 'passed']]);
+    const res = await gate(r, h, ['--reports', 'reports']);
+    assert.equal(res.decision, 'blocked'); assert.ok(failed(res).includes('test-integrity'));
+    r.cleanup();
+  });
+  test('un PR a main nunca es automatizable', async () => {
+    const h = await hub(); const r = codeRepo({ 'src/carrito/cart.ts': 'a\n' });
+    const res = await gate(r, h, [], { head: 'develop', base: 'main' });
+    assert.equal(res.decision, 'human');
+    r.cleanup();
+  });
+});
+
+describe('merge-gate: repo de specs', () => {
+  test('PR padre → develop que solo toca el change → merge', async () => {
+    const h = await hub();
+    const r = tmpRepo({ files: { 'README.md': 'x' } });
+    r.run('update-ref', 'refs/remotes/origin/develop', 'HEAD');
+    r.run('switch', '-q', '-c', `feature/${ID}`);
+    r.write('openspec/changes/TND-7-carrito/proposal.md', proposal('medio'));
+    r.write('openspec/changes/TND-7-carrito/specs/carrito/spec.md', '#### Scenario: SC-TND-7-1 agrega\n');
+    r.commit('docs(spec): propuesta');
+    // el hub es este repo: copiar approval al change local
+    const approved = (await import('node:fs')).readFileSync(join(h, 'openspec/changes', ID, 'approval.json'), 'utf8');
+    r.write(`openspec/changes/${ID}/approval.json`, approved);
+    r.commit('chore(spec): aprueba el intent');
+    const f = fakeCtx(r.dir, {});
+    const code = await run(['--head-ref', `feature/${ID}`, '--base-ref', 'develop', '--checks', 'green', '--json'], f.ctx);
+    const res = JSON.parse(f.stdout);
+    assert.equal(res.decision, 'merge', JSON.stringify(res.items ?? res.err));
+    assert.equal(code, 0);
+    r.write('docs/otro.md', 'fuera'); r.commit('docs: otro');
+    const f2 = fakeCtx(r.dir, {});
+    await run(['--head-ref', `feature/${ID}`, '--base-ref', 'develop', '--checks', 'green', '--json'], f2.ctx);
+    assert.equal(JSON.parse(f2.stdout).decision, 'human');
+    r.cleanup();
+  });
+});
+
+describe('plantilla merge-bot.yml', () => {
+  test('el scaffold la entrega sin placeholders y fijada al tag del plugin', async () => {
+    const { run: scaffold } = await import('../../plugins/core/scripts/scaffold.mjs');
+    const { readFileSync } = await import('node:fs');
+    for (const type of ['nest', 'docs']) {
+      const dest = join(root, `sc-${type}`);
+      const f = fakeCtx(root, {});
+      const code = await scaffold([type, '--dest', dest, '--var', 'PROJECT=Demo', '--var', 'TICKET_KEY=DMO', '--var', 'REPO=demo', '--var', 'DESCRIPTION=x'], f.ctx);
+      assert.equal(code, 0, f.stderr);
+      const y = readFileSync(join(dest, '.github', 'workflows', 'merge-bot.yml'), 'utf8');
+      assert.doesNotMatch(y, /@@/);
+      assert.match(y, /ref: v\d+\.\d+\.\d+/);
+      assert.match(y, /vars\.MERGE_BOT_ENABLED == 'true'/);
+      assert.doesNotMatch(y, /gh pr merge[^\n]*--squash|--admin/);
+    }
+  });
+});

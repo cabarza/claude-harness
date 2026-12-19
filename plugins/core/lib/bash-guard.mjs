@@ -329,6 +329,20 @@ function harnessRule({ argv }, ctx) {
   if (argv[idx + 1] === 'lock-tests' && ctx.isSubagent && argv.slice(idx + 2).some((a) => ['add', 'remove', 'unlock', 'clear'].includes(a))) {
     return deny('Solo el orquestador gestiona los tests bloqueados; un subagente no puede desbloquearlos (§19).');
   }
+  if (argv[idx + 1] === 'secrets') return secretsRule(argv.slice(idx + 2));
+  return null;
+}
+
+// `harness secrets` (§32 S4): el agente solo consulta y genera; el valor de un secreto externo lo ingresa una persona.
+function secretsRule(args) {
+  const action = args.find((a) => !a.startsWith('-'));
+  if (action === 'set') return deny('`harness secrets set` lo ejecuta una persona en su terminal: el valor de un secreto externo no pasa por el agente (§32). Usa `harness secrets request` para decirle qué falta.');
+  if (action === 'generate') {
+    if (args.includes('--rotate')) return deny('Rotar un secreto puede romper un ambiente en uso: lo hace una persona (§32).');
+    const i = args.findIndex((a) => a === '--env' || a.startsWith('--env='));
+    const env = i === -1 ? null : (args[i].includes('=') ? args[i].split('=')[1] : args[i + 1]);
+    if (!env || /^prod(uction)?$/.test(env)) return ask('Generar secretos de producción (o de todos los ambientes) requiere tu aprobación (§32).');
+  }
   return null;
 }
 

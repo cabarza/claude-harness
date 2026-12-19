@@ -852,3 +852,26 @@ Concretan §18 para repos privados en GitHub Free. Las genera `harness scaffold`
 | D8 | **OpenTofu mínimo primero** | El tipo `tofu` trae ECR, roles OIDC por repo y ambiente, e instance profile del host. Red, EC2, Caddy, BD, S3 + CloudFront y SES van en una entrega posterior. `tofu apply` lo corre una persona |
 
 Nombres: `cd-staging.yml` reemplaza a `cd-release.yml` de §18.
+
+## 32. Autonomía con revisión de intents (decisión del 2026-12-19)
+El FDE revisa **intents**, no código. Estas decisiones reemplazan a U1 (§28) y a D4 y D8 (§31) en lo que se indica. Estado: S3 a S5 están implementados; el resto está decidido y pendiente.
+
+| # | Decisión | Efecto | Estado |
+| --- | --- | --- | --- |
+| S1 | **El intent es el único gate humano obligatorio** | La persona aprueba el `proposal.md` (intent, escenarios SC, tier, `Liberación`, threat model si es alto y un **plan de infraestructura y configuración**: recursos, variables y secretos que se crean) con un label `intent-approved` atado al hash de la propuesta. Si la propuesta cambia, se vuelve a aprobar. Reemplaza la revisión de cada PR hijo y del PR padre (U1) | Pendiente |
+| S2 | **El merge lo hace un bot, no el agente** | Una GitHub App propia, que corre en un workflow, mergea hijo → padre y padre → `develop` solo si: el intent está aprobado y su hash coincide, `spec-coverage` marca 100 %, `test-integrity` está limpio, la CI y los escáneres están en verde, el diff cabe en el alcance aprobado y el tier es bajo o medio. El tier alto espera la revisión de una persona sobre el PR. El hook que impide al agente hacer merge o push a ramas protegidas se mantiene | Pendiente |
+| S3 | **Config no secreta por PR autónomo** | URLs, nombres, flags y similares viajan en `deploy/envs/<ambiente>.env` y en SSM `String`, dentro del alcance del intent aprobado | Vigente (D7) |
+| S4 | **Secretos: `harness secrets`** | Manifiesto `deploy/secrets.yaml` con nombres y origen. `generated`: el agente los crea con `harness secrets generate`, con valor aleatorio escrito directo a SSM SecureString (clave KMS `alias/<proyecto>-<ambiente>`); el valor no pasa por su contexto. `external` (tokens de terceros): el agente ejecuta `harness secrets request` para decirte cuáles faltan y tú los ingresas con `harness secrets set`, que pide el valor sin eco en una terminal interactiva y exige TTY. El valor viaja por stdin hacia `aws`, nunca por argv. `status` usa `describe-parameters` y no descifra | Implementado |
+| S5 | **Límites del agente con secretos** | `bash-guard` niega `harness secrets set` y `--rotate`, y pide confirmación para `generate` en prod o sin `--env`. Sigue prohibido `--with-decryption`, `get-secret-value` y `aws ssm put-parameter` directo. Cada `generate` y `set` queda en la bitácora con la ruta y nunca con el valor | Implementado |
+| S6 | **Infraestructura de dev y staging autónoma** | El agente corre `tofu plan` y `tofu apply` desde la CI con un rol OIDC propio: permissions boundary, recursos con el tag del proyecto, sin IAM fuera de la boundary y budget con corte. Reemplaza a D8 en esos ambientes | Pendiente |
+| S7 | **Prod: siempre con aprobación de una persona** | Todo apply y todo despliegue a prod, también los de tier bajo, pasan por tu aprobación sobre el plan concreto (`tofu plan` adjunto al PR de promoción). Se mantiene mientras haya datos `sensitive` (P9) y hasta que `harness metrics` justifique relajarlo. Un destroy, un replace de recursos con estado, IAM nuevo o puertos abiertos al exterior nunca son automáticos, en ningún ambiente | Vigente |
+| S8 | **Lo que sigue siendo de una persona** | Crear la cuenta de AWS y el rol raíz de la CI, ingresar secretos externos y aprobar intents, planes de prod y PRs de tier alto | Vigente |
+
+**Costos (aproximados; verifica los precios vigentes antes de decidir):**
+- La GitHub App no tiene costo. El bot corre en GitHub Actions, sin servidor propio; consume minutos del plan Free privado (2 000 al mes, compartidos por todos los repos y los `cd-*`).
+- SSM Parameter Store estándar y los SecureString estándar no tienen costo. Cada clave KMS por ambiente cuesta cerca de 1 USD al mes más 0,03 USD por 10 000 llamadas: con staging y prod, unos 2 USD al mes.
+- AWS Budgets: las dos primeras alertas son gratis.
+
+**Riesgos aceptados y mitigaciones:**
+- Un ticket o archivo con instrucciones maliciosas (inyección de prompt) llega más lejos. Por eso el intent aprobado fija el alcance y el bot rechaza diffs que lo exceden.
+- Sin protección de ramas en el plan Free (U3), el bot y los checks son disciplina, no barrera de servidor. Las barreras reales son los permisos de los roles de AWS, que se endurecen en S6.

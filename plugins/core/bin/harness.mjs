@@ -17,6 +17,7 @@ const COMMANDS = {
   'ci-logs': 'ci-logs.mjs',
   scaffold: 'scaffold.mjs',
   project: 'project.mjs',
+  secrets: 'secrets.mjs',
 };
 
 function usage() {

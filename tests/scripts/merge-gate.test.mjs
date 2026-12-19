@@ -231,6 +231,7 @@ describe('plantilla merge-bot.yml', () => {
       assert.doesNotMatch(y, /@@/);
       assert.match(y, /ref: v\d+\.\d+\.\d+/);
       assert.match(y, /vars\.MERGE_BOT_ENABLED == 'true'/);
+      assert.match(y, /timeout-minutes: \d+/);
       assert.doesNotMatch(y, /gh pr merge[^\n]*--squash|--admin/);
     }
   });

@@ -164,7 +164,7 @@ develop ──► feature/PROJ-123-login-otp            (padre, efímera)
 | 6 | — | Si el healthcheck falla: el host vuelve al digest anterior y la CI abre un PR que revierte el lock |
 | 7 | Mergea el PR `main → develop` | `sync-develop.yml` lo abre tras cada cambio en `main` |
 
-Antes del primer despliegue (una vez por proyecto, lo hace una persona): aplicar el OpenTofu del repo de infraestructura (`harness scaffold tofu`), personalizar el `sub` OIDC de cada repo (acuerdo §31 D5), copiar los outputs (`AWS_ROLE`, `REGISTRY`) a `deploy/` de cada repo por PR, cargar los secretos en SSM y crear `.github/prod-approvers`.
+Antes del primer despliegue (una vez por proyecto, lo hace una persona): aplicar el OpenTofu del repo de infraestructura (`harness scaffold tofu`), personalizar el `sub` OIDC de cada repo (acuerdo §31 D5), copiar los outputs (`AWS_ROLE`, `REGISTRY`) a `deploy/` de cada repo por PR, cargar los secretos en SSM (`harness secrets`, acuerdo §32) y crear `.github/prod-approvers`.
 
 **Fix urgente:**
 - Si `develop` es liberable, el fix es un Flujo B prioritario seguido del Flujo C.

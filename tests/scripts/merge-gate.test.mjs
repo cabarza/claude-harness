@@ -232,6 +232,7 @@ describe('plantilla merge-bot.yml', () => {
       assert.match(y, /ref: v\d+\.\d+\.\d+/);
       assert.match(y, /vars\.MERGE_BOT_ENABLED == 'true'/);
       assert.match(y, /timeout-minutes: \d+/);
+      assert.match(y, /GH_REPO: \$\{\{ github\.repository \}\}/); // gh corre antes del checkout
       assert.doesNotMatch(y, /gh pr merge[^\n]*--squash|--admin/);
     }
   });

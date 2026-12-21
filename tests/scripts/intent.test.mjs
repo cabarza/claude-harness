@@ -131,3 +131,12 @@ describe('guardas del intent (§32 S1)', () => {
     assert.equal(protectedFileReason('openspec/changes/TND-7-carrito/proposal.md'), null);
   });
 });
+
+describe('plantilla intent-approval.yml', () => {
+  test('cada job define timeout-minutes y solo actúa por una persona', async () => {
+    const { readFileSync } = await import('node:fs');
+    const y = readFileSync(new URL('../../plugins/core/templates/docs/.github/workflows/intent-approval.yml', import.meta.url), 'utf8');
+    assert.match(y, /timeout-minutes: \d+/);
+    assert.match(y, /sender\.type == 'User'/);
+  });
+});

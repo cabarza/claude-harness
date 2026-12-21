@@ -29,6 +29,9 @@ jobs:
     if: vars.MERGE_BOT_ENABLED == 'true' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'pull_request')
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # gh corre también antes del checkout: sin esto no sabe en qué repo está.
+    env:
+      GH_REPO: ${{ github.repository }}
     steps:
       # Repos a los que el token debe llegar: este y el hub (si es otro). Las expresiones de Actions no tienen `split`.
       - id: repos

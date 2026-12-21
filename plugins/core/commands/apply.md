@@ -22,7 +22,7 @@ Implementa el change `$ARGUMENTS` según la propuesta aprobada en el hub de spec
    - El orden lo marca la dependencia: `schema` → `api` → `app`.
 4. **PRs.** Por cada hijo, abre un PR hijo → padre con `gh pr create --base feature/<TICKET>-<slug>`.
    - Título en Conventional Commits; cuerpo con `Refs: <TICKET>` y los SC que cubre.
-   - **No mergeas.** Lo hace el merge bot cuando `harness merge-gate` da `merge` (intent aprobado, checks en verde, tier bajo o medio, diff dentro del plan de hijos); si da `human`, lo hace una persona (§32 S2). Para que el bot pueda comprobar el alcance, las rutas de cada hijo del plan deben ser exactas y tus commits no salirse de ellas.
+   - **No mergeas.** Lo hace el merge bot cuando `harness merge-gate` da `merge` (intent aprobado, checks en verde, diff dentro del plan de hijos; el tier no bloquea); si da `human`, lo hace una persona (§32 S2). Para que el bot pueda comprobar el alcance, las rutas de cada hijo del plan deben ser exactas y tus commits no salirse de ellas.
 5. **Resumen** en una tabla con estas columnas: hijo, rama, PR, tests (verde o rojo) y pendientes de cada subagente.
 
 Si un subagente devuelve `pendientes` que cambian la spec, detén las oleadas y propón el ajuste de la propuesta a la persona.

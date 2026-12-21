@@ -127,11 +127,25 @@ describe('merge-gate: repo de código', () => {
     assert.equal(res.decision, 'human'); assert.ok(failed(res).includes('alcance')); assert.equal(res.code, 4);
     r.cleanup();
   });
-  test('tier alto declarado → human', async () => {
+  test('tier alto declarado no bloquea por defecto', async () => {
     const h = await hub({ tier: 'alto' }); const r = codeRepo({ 'src/carrito/cart.ts': 'a\n' });
     junit(r.dir, [['SC-TND-7-1', 'passed'], ['SC-TND-7-2', 'passed']]);
     const res = await gate(r, h, ['--reports', 'reports']);
-    assert.equal(res.decision, 'human'); assert.ok(failed(res).includes('tier'));
+    assert.equal(res.decision, 'merge'); assert.equal(res.code, 0);
+    assert.match(res.items.find((i) => i.id === 'tier').detail, /Tier alto/);
+    r.cleanup();
+  });
+  test('--max-tier medio restringe: tier alto → human', async () => {
+    const h = await hub({ tier: 'alto' }); const r = codeRepo({ 'src/carrito/cart.ts': 'a\n' });
+    junit(r.dir, [['SC-TND-7-1', 'passed'], ['SC-TND-7-2', 'passed']]);
+    const res = await gate(r, h, ['--reports', 'reports', '--max-tier', 'medio']);
+    assert.equal(res.decision, 'human'); assert.ok(failed(res).includes('tier')); assert.equal(res.code, 4);
+    r.cleanup();
+  });
+  test('--max-tier inválido → uso incorrecto', async () => {
+    const h = await hub(); const r = codeRepo({ 'src/carrito/cart.ts': 'a\n' });
+    const res = await gate(r, h, ['--max-tier', 'extremo']);
+    assert.equal(res.code, 2);
     r.cleanup();
   });
   test('el tier del diff sube el de la propuesta', async () => {

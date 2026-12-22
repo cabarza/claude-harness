@@ -87,8 +87,9 @@ export async function run(argv, ctx) {
     else { const h = api(`repos/${hub}`); add('hub', h.ok ? 'ok' : 'fail', h.ok ? `Hub ${hub} accesible.` : `No puedo leer el hub ${hub}.`, h.ok ? undefined : 'Revisa HUB_REPO y que la App esté instalada también en el hub.'); }
 
     // 5. Última corrida
-    const runs = json(api(`repos/${repo}/actions/workflows/merge-bot.yml/runs?per_page=5`))?.workflow_runs ?? [];
-    const last = runs.find((r) => r.conclusion && r.conclusion !== 'skipped');
+    const runs = json(api(`repos/${repo}/actions/workflows/merge-bot.yml/runs?per_page=10`))?.workflow_runs ?? [];
+    // Las corridas por `push` de una rama con el workflow roto no cuentan: el bot corre por workflow_run o a mano.
+    const last = runs.find((r) => r.event !== 'push' && r.conclusion && r.conclusion !== 'skipped');
     if (last?.conclusion === 'failure') {
       const log = gh(['run', 'view', String(last.id), '-R', repo, '--log-failed']);
       const known = KNOWN_FAILURES.find(([re]) => re.test(log.out + log.err));

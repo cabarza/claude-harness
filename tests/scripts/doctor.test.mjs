@@ -29,7 +29,7 @@ function healthy(over = {}) {
     [`api repos/${R}/actions/variables`]: { out: { variables: [{ name: 'MERGE_BOT_ENABLED', value: 'true' }, { name: 'MERGE_APP_CLIENT_ID', value: 'Iv1' }, { name: 'HUB_REPO', value: 'acme/acme-docs' }] } },
     [`api repos/${R}/actions/secrets`]: { out: { secrets: [{ name: 'MERGE_APP_PRIVATE_KEY' }] } },
     'api repos/acme/acme-docs': { out: {} },
-    [`api repos/${R}/actions/workflows/merge-bot.yml/runs?per_page=5`]: { out: { workflow_runs: [{ id: 7, conclusion: 'success' }] } },
+    [`api repos/${R}/actions/workflows/merge-bot.yml/runs?per_page=10`]: { out: { workflow_runs: [{ id: 7, conclusion: 'success' }] } },
     ...over,
   };
 }
@@ -68,7 +68,7 @@ describe('harness doctor merge-bot', () => {
   });
   test('última corrida fallida con permisos de la App → causa y arreglo', async () => {
     const m = healthy({
-      [`api repos/${R}/actions/workflows/merge-bot.yml/runs?per_page=5`]: { out: { workflow_runs: [{ id: 9, conclusion: 'failure' }] } },
+      [`api repos/${R}/actions/workflows/merge-bot.yml/runs?per_page=10`]: { out: { workflow_runs: [{ id: 9, conclusion: 'failure' }] } },
       [`run view 9 -R ${R} --log-failed`]: { out: 'RequestError: The permissions requested are not granted to this installation.' },
     });
     const r = await doctor(m);
@@ -77,8 +77,12 @@ describe('harness doctor merge-bot', () => {
     assert.match(r.items.find((i) => i.id === 'ultima-corrida').fix, /Review request/);
   });
   test('corridas solo skipped → aviso, no fallo', async () => {
-    const r = await doctor(healthy({ [`api repos/${R}/actions/workflows/merge-bot.yml/runs?per_page=5`]: { out: { workflow_runs: [{ id: 1, conclusion: 'skipped' }] } } }));
+    const r = await doctor(healthy({ [`api repos/${R}/actions/workflows/merge-bot.yml/runs?per_page=10`]: { out: { workflow_runs: [{ id: 1, conclusion: 'skipped' }] } } }));
     assert.equal(level(r, 'ultima-corrida'), 'warn'); assert.equal(r.code, 0);
+  });
+  test('una corrida vieja por push no se toma como la última del bot', async () => {
+    const r = await doctor(healthy({ [`api repos/${R}/actions/workflows/merge-bot.yml/runs?per_page=10`]: { out: { workflow_runs: [{ id: 3, event: 'workflow_dispatch', conclusion: 'success' }, { id: 2, event: 'push', conclusion: 'failure' }] } } }));
+    assert.equal(level(r, 'ultima-corrida'), 'ok'); assert.equal(r.code, 0);
   });
   test('firmas conocidas cubren los errores vistos en el piloto', () => {
     const casos = ['The permissions requested are not granted to this installation.', 'failed to run git: fatal: not a git repository', "fatal: couldn't find remote ref refs/tags/v0.2.99"];

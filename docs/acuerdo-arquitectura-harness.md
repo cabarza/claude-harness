@@ -872,6 +872,8 @@ El FDE revisa **intents**, no código. Estas decisiones reemplazan a U1 (§28) y
 - SSM Parameter Store estándar y los SecureString estándar no tienen costo. Cada clave KMS por ambiente cuesta cerca de 1 USD al mes más 0,03 USD por 10 000 llamadas: con staging y prod, unos 2 USD al mes.
 - AWS Budgets: las dos primeras alertas son gratis.
 
+**Operación del bot (lecciones del piloto, 2026-12-22):** cada requisito del bot se descubrió por prueba y error y cada corrección costó una ronda de PRs en 5 repos (de v0.2.12 a v0.2.15 en un día). Quedan como herramientas: `actionlint` y casos reales del gate en la CI del harness; `harness sync` (propaga plantillas y pines, un PR por repo, exige que el tag exista); `harness doctor merge-bot` (rama por defecto, tag del pin, variables, secret, hub y causa de la última corrida); validación del plan de hijos en `harness intent check` con el mismo parser del gate; un bot que explica por qué no evalúa; y confirmación del guard para `git add -A` y `git worktree remove --force`. El procedimiento está en GUIA §14.
+
 **Riesgos aceptados y mitigaciones:**
 - Un ticket o archivo con instrucciones maliciosas (inyección de prompt) llega más lejos. Por eso el intent aprobado fija el alcance y el bot rechaza diffs que lo exceden.
 - Tier alto sin revisión humana del PR (2026-12-21): la mitigación es que el intent de tier alto exige `threat.md` aprobado con su hash, que `/review` sigue corriendo los revisores de seguridad antes de abrir el PR, que los gates de la CI de tier alto (Semgrep, mutation, ZAP, Schemathesis) deben estar en verde, y que prod sigue siendo siempre humano (S7). Si una métrica (`harness metrics`) muestra regresiones en tier alto, se baja con `MERGE_BOT_MAX_TIER=medio` sin cambiar código.

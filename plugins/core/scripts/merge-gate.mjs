@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { resolveBase, git } from '../lib/git.mjs';
 import { parseCli, UsageError, writeJson, matchGlob } from './_util.mjs';
 import { run as runIntent } from './intent.mjs';
-import { run as runTriage, isTest, tierRank, maxTier } from './triage.mjs';
+import { run as runTriage, isTest, tierRank, maxTier, TIERS } from './triage.mjs';
 import { run as runIntegrity } from './test-integrity.mjs';
 import { computeCoverage, findReports, parseJUnit } from './spec-coverage.mjs';
 
@@ -16,7 +16,7 @@ Decide si un PR se puede mergear sin una persona. Salidas (exit):
   merge    (0)  se cumplen todas las condiciones
   wait     (3)  faltan checks por terminar
   blocked  (1)  algo falló y se corrige (CI roja, test-integrity, cobertura, borrador, label de bloqueo)
-  human    (4)  requiere una persona (tier alto, fuera del alcance, intent sin aprobar, PR no automatizable)
+  human    (4)  requiere una persona (fuera del alcance, intent sin aprobar, PR no automatizable, tier sobre --max-tier)
 
   --head-ref / --base-ref   ramas del PR (feature/<id>--<parte> → feature/<id>, o feature/<id> → develop)
   --checks <estado>         estado de los checks de GitHub, calculado por el workflow
@@ -25,6 +25,8 @@ Decide si un PR se puede mergear sin una persona. Salidas (exit):
   --labels a,b              labels del PR (HARNESS_LABELS para test-integrity)
   --hub <dir>               checkout del repo de specs. Sin --hub, este repo es el hub
   --reports <dir|glob>      reportes JUnit (repetible) para comprobar los escenarios del PR
+  --max-tier <tier>         tier más alto que el bot puede mergear: bajo|medio|alto. Por defecto alto (el tier no bloquea:
+                            el intent aprobado ya cubre el riesgo). Úsalo para restringir el bot, p. ej. --max-tier medio
   --json                    salida JSON
 Un PR hacia main nunca es automatizable (§32 S7).
 `;
@@ -121,11 +123,14 @@ export async function evaluate(o, ctx) {
   // Solo lo commiteado: lo que el workflow deje sin trackear (reportes, checkouts auxiliares) no es parte del PR.
   const files = (git(['diff', '--name-only', '--merge-base', base, 'HEAD'], { cwd: ctx.cwd, allowFail: true }) ?? '').split('\n').filter(Boolean);
 
-  // Tier: el mayor entre el de la propuesta y el del diff (solo sube)
+  // Tier: el mayor entre el de la propuesta y el del diff (solo sube). Por defecto no bloquea (§32 S2): el intent
+  // aprobado, el alcance, los checks y los escenarios ya cubren el riesgo. Con --max-tier se restringe el bot.
   const declared = /\*\*Tier:\*\*\s*(bajo|medio|alto)/i.exec(proposal)?.[1]?.toLowerCase() ?? 'alto';
   const tri = json((await capture(runTriage, ['--base', base, '--json'], ctx.cwd, ctx.env)).out);
   const tier = maxTier(declared, tri?.tier ?? 'alto');
-  add('tier', tierRank(tier) <= tierRank('medio'), `Tier ${tier} (propuesta: ${declared}; diff: ${tri?.tier ?? 'desconocido'}).${tierRank(tier) > 1 ? ' El tier alto lo revisa una persona.' : ''}`, 'human');
+  const maxAllowed = o['max-tier'] || 'alto';
+  const tierOk = tierRank(tier) <= tierRank(maxAllowed);
+  add('tier', tierOk, `Tier ${tier} (propuesta: ${declared}; diff: ${tri?.tier ?? 'desconocido'}); el bot mergea hasta tier ${maxAllowed}.${tierOk ? '' : ' Lo revisa una persona.'}`, 'human');
 
   // Alcance aprobado
   const rows = planRows(proposal);
@@ -164,11 +169,12 @@ export async function run(argv, ctx) {
   try {
     const o = parseCli(argv, {
       'head-ref': { type: 'string' }, 'base-ref': { type: 'string' }, checks: { type: 'string' }, draft: { type: 'boolean' },
-      'changes-requested': { type: 'boolean' }, labels: { type: 'string' }, hub: { type: 'string' }, reports: { type: 'string', multiple: true }, json: { type: 'boolean' },
+      'changes-requested': { type: 'boolean' }, labels: { type: 'string' }, hub: { type: 'string' }, reports: { type: 'string', multiple: true }, 'max-tier': { type: 'string' }, json: { type: 'boolean' },
     });
     if (o.help) { ctx.stdout.write(HELP); return 0; }
     if (!o['head-ref'] || !o['base-ref']) throw new UsageError('Faltan --head-ref y --base-ref.');
     if (!['green', 'red', 'pending'].includes(o.checks)) throw new UsageError('--checks debe ser green, red o pending.');
+    if (o['max-tier'] && !TIERS.includes(o['max-tier'])) throw new UsageError('--max-tier debe ser bajo, medio o alto.');
     const r = await evaluate(o, ctx);
     if (o.json) writeJson(ctx.stdout, r);
     else {

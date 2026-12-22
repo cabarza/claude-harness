@@ -1,6 +1,7 @@
 # Merge bot (§32 S2). Mergea PRs hijo → padre y padre → develop cuando `harness merge-gate` lo permite:
-# intent aprobado, checks en verde, tier bajo o medio, diff dentro del plan de hijos, test-integrity limpio
-# y escenarios con test en verde. Nunca mergea hacia main (la promoción a prod la aprueba una persona, §32 S7).
+# intent aprobado, checks en verde, diff dentro del plan de hijos, test-integrity limpio y escenarios con
+# test en verde. El tier no bloquea (el intent aprobado ya cubre el riesgo); si quieres restringirlo, define la
+# variable MERGE_BOT_MAX_TIER=bajo|medio. Nunca mergea hacia main (la promoción a prod la aprueba una persona, §32 S7).
 #
 # Requisitos (una persona, una vez por repo):
 #   - GitHub App de merge (distinta de la de release) instalada en este repo y en el repo de specs, con
@@ -28,6 +29,9 @@ jobs:
     if: vars.MERGE_BOT_ENABLED == 'true' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'pull_request')
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # gh corre también antes del checkout: sin esto no sabe en qué repo está.
+    env:
+      GH_REPO: ${{ github.repository }}
     steps:
       # Repos a los que el token debe llegar: este y el hub (si es otro). Las expresiones de Actions no tienen `split`.
       - id: repos
@@ -136,8 +140,10 @@ jobs:
           CHANGES: ${{ steps.pr.outputs.changes }}
           LABELS: ${{ steps.pr.outputs.labels }}
           HUB_REPO: ${{ vars.HUB_REPO }}
+          MAX_TIER: ${{ vars.MERGE_BOT_MAX_TIER }}
         run: |
           args=(--head-ref "$HEAD" --base-ref "$BASE" --checks "$CHECKS" --labels "$LABELS" --reports "$RUNNER_TEMP/junit" --json)
+          [ -n "$MAX_TIER" ] && args+=(--max-tier "$MAX_TIER")
           [ "$DRAFT" = "true" ] && args+=(--draft)
           [ "$CHANGES" = "true" ] && args+=(--changes-requested)
           [ -n "$HUB_REPO" ] && [ "$HUB_REPO" != "$GITHUB_REPOSITORY" ] && args+=(--hub .hub)

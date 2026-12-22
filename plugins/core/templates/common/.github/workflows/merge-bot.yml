@@ -25,6 +25,23 @@ concurrency:
   group: merge-bot-${{ github.event.workflow_run.head_branch || inputs.pr }}
   cancel-in-progress: true
 jobs:
+  # Sin esto, con MERGE_BOT_ENABLED distinto de true el job principal se salta sin decir nada.
+  apagado:
+    if: vars.MERGE_BOT_ENABLED != 'true' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'pull_request')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Explicar por qué no se evalúa
+        env:
+          ENABLED: ${{ vars.MERGE_BOT_ENABLED }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          msg="El merge bot está apagado en este repo (MERGE_BOT_ENABLED='${ENABLED:-sin definir}'). Para encenderlo: gh variable set MERGE_BOT_ENABLED -R $REPO --body true"
+          echo "::notice::$msg"
+          echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+          # Una corrida manual pide una evaluación explícita: que falle en vez de aparentar éxito.
+          if [ "$EVENT" = "workflow_dispatch" ]; then echo "::error::$msg"; exit 1; fi
   evaluate:
     if: vars.MERGE_BOT_ENABLED == 'true' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'pull_request')
     runs-on: ubuntu-latest
@@ -67,11 +84,12 @@ jobs:
         run: |
           set -euo pipefail
           n="${INPUT_PR:-$RUN_PR}"
-          if [ -z "$n" ]; then echo "::notice::La corrida no pertenece a un PR del repo."; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          skip() { echo "::notice::$1"; echo "- $1" >> "$GITHUB_STEP_SUMMARY"; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0; }
+          if [ -z "$n" ]; then skip "La corrida de CI no pertenece a un PR de este repo: el bot no tiene nada que evaluar."; fi
           gh pr view "$n" --json number,state,headRefName,baseRefName,headRefOid,isDraft,reviewDecision,labels,statusCheckRollup > pr.json
-          if [ "$(jq -r .state pr.json)" != "OPEN" ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ "$(jq -r .state pr.json)" != "OPEN" ]; then skip "El PR #$n ya no está abierto."; fi
           # Si llegaron commits después de la corrida de CI, esa corrida ya no es la del PR: se evaluará la nueva.
-          if [ -n "$RUN_SHA" ] && [ "$RUN_SHA" != "$(jq -r .headRefOid pr.json)" ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ -n "$RUN_SHA" ] && [ "$RUN_SHA" != "$(jq -r .headRefOid pr.json)" ]; then skip "Llegaron commits después de esta corrida de CI: se evaluará la corrida nueva."; fi
           head=$(jq -r .headRefName pr.json); base=$(jq -r .baseRefName pr.json)
           # Los checks de este mismo workflow no cuentan.
           checks=$(jq -r '[.statusCheckRollup[] | select((.workflowName // "") != "merge-bot") |
@@ -163,6 +181,7 @@ jobs:
             echo
             jq -r '.items[] | "- \(if .ok then "✔" else "✘" end) **\(.id):** \(.detail)"' gate.json
           } > comment.md
+          cat comment.md >> "$GITHUB_STEP_SUMMARY"
           id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$N/comments" --jq '[.[] | select(.body | startswith("<!-- merge-bot -->"))][0].id // empty')
           if [ -n "$id" ]; then gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@comment.md > /dev/null
           else gh pr comment "$N" --body-file comment.md; fi

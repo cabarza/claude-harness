@@ -12,6 +12,7 @@ const EXTERNAL = [
   /\bcurl\b[^\n]*(-X|--request)\s*(POST|PUT|PATCH|DELETE)/,
   /\bharness(?:\.mjs)?\s+tracker\s+(transition|comment|link)\b/,
   /\bharness(?:\.mjs)?\s+secrets\s+(generate|set)\b/,
+  /\bharness(?:\.mjs)?\s+sync\b[^\n]*--apply\b/,
   /\beas\s+(build|update|submit)\b/,
 ];
 

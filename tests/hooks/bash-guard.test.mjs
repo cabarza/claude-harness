@@ -247,3 +247,11 @@ describe('prisma solo introspección (§29 P3)', () => {
     test(`allow: ${cmd}`, () => assert.equal(decision(cmd), null));
   }
 });
+
+describe('higiene de git del agente', () => {
+  for (const c of ['git add -A', 'git add --all', 'git add .', 'git -C /tmp/x add -A']) test(`ask: ${c}`, () => assert.equal(decision(c), 'ask'));
+  for (const c of ['git add src/a.ts package.json', 'git add -p', 'git add -u src']) test(`allow: ${c}`, () => assert.equal(decision(c), null));
+  for (const c of ['git worktree remove --force /tmp/wt', 'git worktree remove -f /tmp/wt']) test(`ask: ${c}`, () => assert.equal(decision(c), 'ask'));
+  test('allow: git worktree remove sin --force', () => assert.equal(decision('git worktree remove /tmp/wt'), null));
+  test('allow: git worktree add', () => assert.equal(decision('git worktree add -b x /tmp/wt origin/develop'), null));
+});

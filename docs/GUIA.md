@@ -264,3 +264,39 @@ El tipo de plantilla, el nombre del repo, la clave y el hub se toman del perfil 
 4. `/review`: abre el PR padre → `develop` y mueve el ticket a In Review.
 5. Lo mergeas.
 6. `/archive <KEY>-<n>`: archiva la propuesta.
+
+## 14. Operar el merge bot y propagar cambios del harness
+Todo lo de esta sección salió de errores reales del piloto: cada requisito se descubría por prueba y error y cada corrección costaba una ronda de PRs en todos los repos.
+
+### Poner en marcha el bot en un repo (una vez)
+1. El workflow `merge-bot.yml` debe estar en la **rama por defecto** del repo: GitHub solo dispara `workflow_run` y `workflow_dispatch` desde ahí. Si el flujo integra en `develop` y la rama por defecto es `main`, el bot no reacciona hasta el primer release (o cambia la rama por defecto).
+2. La GitHub App de merge, instalada en este repo y en el hub, con estos permisos y con la instalación habiendo aceptado los cambios (Settings → Applications → Configure → Review request):
+
+   | Permiso | Nivel |
+   |---|---|
+   | Contents | Read and write |
+   | Pull requests | Read and write |
+   | Checks | Read-only |
+   | Commit statuses | Read-only |
+   | Actions | Read-only |
+3. Variables y secret (los pone una persona; el agente no puede):
+   ```bash
+   gh variable set MERGE_APP_CLIENT_ID -R <owner>/<repo> --body <Client ID>
+   gh variable set HUB_REPO -R <owner>/<repo> --body <owner>/<repo-de-specs>
+   gh secret set MERGE_APP_PRIVATE_KEY -R <owner>/<repo> < clave.pem
+   gh variable set MERGE_BOT_ENABLED -R <owner>/<repo> --body true
+   ```
+4. Verifica con `harness doctor merge-bot --repo <owner>/<repo>`: dice qué falta y el comando que lo arregla. Los permisos de la App no se pueden consultar desde el CLI; si la última corrida falló por eso, el diagnóstico lo reconoce.
+5. Prueba con un PR real: `gh workflow run merge-bot.yml -R <owner>/<repo> --ref <rama por defecto> -f pr=<n>`. Con el bot apagado la corrida manual falla con el motivo; con el bot encendido el veredicto queda en el comentario del PR y en el resumen de la corrida.
+
+### Cambiar el harness y propagarlo (orden fijo)
+1. Cambia la plantilla o el CLI **y agrupa** lo que tengas pendiente: un release por tanda, no uno por hallazgo.
+2. `npm test` (incluye `actionlint` sobre todas las plantillas renderizadas y los casos reales del gate). La CI del harness lo repite.
+3. Mergea a `develop` del harness y publica el tag `v<versión>` (lo hace una persona).
+4. `harness sync <repos…> --apply`: abre un PR por repo con los workflows y el pin nuevos. Si el tag no existe aborta, para no dejar PRs en rojo.
+5. Mergea esos PRs. `harness sync <repos…> --check` en cualquier momento dice qué repo quedó atrás.
+
+### Antes de dar por bueno un workflow o una regla del gate
+- Un workflow se valida con `actionlint`, no solo como YAML: el YAML válido no implica expresiones válidas.
+- Una regla del gate se prueba con `harness merge-gate` en local contra un PR real (o su molde en `tests/fixtures`), no solo contra el hub de prueba.
+- Un worktree nace sin `node_modules`: los hooks locales no corren y la verificación real es la CI. `harness sync` lo avisa; en el resto de casos agrega los archivos por nombre y no uses `git add -A` ni `git worktree remove --force` (el guard pide confirmación).

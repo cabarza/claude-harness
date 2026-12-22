@@ -29,7 +29,8 @@ La CI es el gate; el agente nunca lo es. Toda la lógica vive en el Taskfile y e
 9. **Sin `pull_request_target`** con checkout del código del PR, ni `${{ github.event.* }}` interpolado en `run:` (inyección). Gate: zizmor.
 10. **Tokens que disparan workflows:** lo creado con `GITHUB_TOKEN` no dispara otros workflows. `release-please.yml` y el PR de promoción usan el token de una GitHub App del cliente para que `ci.yml` y `cd-staging.yml` corran.
 11. **El agente no lanza ni relanza workflows** (`gh workflow run`, `gh run rerun` en deny; token sin `actions:write`). Editar workflows exige `workflows: write`, que solo existe durante el scaffold.
-12. **Bitácora de cambios de pipeline:** todo cambio en `.github/**`, `infra/**` o `deploy/**` es tier alto y va con CODEOWNERS como reviewers sugeridos.
+12. **Un workflow se valida con `actionlint`** (expresiones y funciones, no solo YAML) antes de abrir el PR; las plantillas del harness lo tienen en CI. Un cambio de plantilla se propaga con `harness sync` (ver GUIA §14), nunca editando repo por repo.
+13. **Bitácora de cambios de pipeline:** todo cambio en `.github/**`, `infra/**` o `deploy/**` es tier alto y va con CODEOWNERS como reviewers sugeridos.
 
 ## Patrón
 Job de `ci.yml` fino, con permisos y pinning:

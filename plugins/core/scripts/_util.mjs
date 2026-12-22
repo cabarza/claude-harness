@@ -7,9 +7,10 @@ import { join, relative, sep } from 'node:path';
 export class UsageError extends Error {}
 
 /** Envuelve util.parseArgs en modo estricto y convierte sus errores en UsageError. */
-export function parseCli(argv, options) {
+export function parseCli(argv, options, { allowPositionals = false } = {}) {
   try {
-    return parseArgs({ args: argv, options: { help: { type: 'boolean', short: 'h' }, ...options }, strict: true, allowPositionals: false }).values;
+    const r = parseArgs({ args: argv, options: { help: { type: 'boolean', short: 'h' }, ...options }, strict: true, allowPositionals });
+    return allowPositionals ? { ...r.values, _: r.positionals } : r.values;
   } catch (err) {
     throw new UsageError(err.message);
   }

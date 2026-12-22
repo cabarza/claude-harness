@@ -79,6 +79,12 @@ function gitRule({ argv }, ctx) {
     return deny('No se borran ni renombran ramas protegidas.');
   }
   if (sub === 'reset' && args.includes('--hard') && onProtected) return deny(`\`git reset --hard\` en \`${branch}\` no está permitido.`);
+  if (sub === 'worktree' && args[0] === 'remove' && args.some((a) => a === '--force' || a === '-f' || /^-[a-z]*f/.test(a) && !a.startsWith('--'))) {
+    return ask('`git worktree remove --force` descarta los cambios sin commitear del worktree: quítalo sin --force y, si falla, revisa qué tiene (`git -C <ruta> status`).');
+  }
+  if (sub === 'add' && args.some((a) => a === '-A' || a === '--all' || a === '.')) {
+    return ask('`git add -A`/`.` agrega también lo que no es tuyo (un enlace node_modules llegó así a 5 PRs): agrega los archivos por nombre y revisa `git status` antes de commitear.');
+  }
   if (sub === 'config' && args.some((a) => /^(core\.hooksPath|alias\.)/.test(a))) return ask('Cambiar core.hooksPath o alias de git puede desactivar los hooks del repo.');
   return null;
 }

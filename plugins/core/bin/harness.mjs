@@ -20,6 +20,7 @@ const COMMANDS = {
   secrets: 'secrets.mjs',
   intent: 'intent.mjs',
   'merge-gate': 'merge-gate.mjs',
+  sync: 'sync.mjs',
 };
 
 function usage() {

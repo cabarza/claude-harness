@@ -3,8 +3,9 @@
 // persona pone el label `intent-approved`; si el intent cambia después, el hash deja de coincidir.
 import { existsSync, readFileSync, writeFileSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { join, relative, resolve } from 'node:path';
+import { join, relative, resolve, basename } from 'node:path';
 import { parseCli, UsageError, walk, toPosix, writeJson } from './_util.mjs';
+import { checkPlan, ticketKey } from '../lib/plan.mjs';
 
 const HELP = `Uso: harness intent <acción> [--change <carpeta>] [--json]
 
@@ -35,7 +36,7 @@ export function intentHash(dir) {
 }
 
 /** Devuelve los problemas de estructura de proposal.md (lista vacía = válida). */
-export function checkProposal(text) {
+export function checkProposal(text, { id = '' } = {}) {
   const problems = [];
   if (!/\*\*Tier:\*\*\s*(bajo|medio|alto)\b/i.test(text)) problems.push('Falta la línea `**Tier:** bajo|medio|alto`.');
   for (const h of REQUIRED) {
@@ -56,6 +57,7 @@ export function checkProposal(text) {
       }
     }
   }
+  problems.push(...checkPlan(text, ticketKey(id)));
   return problems;
 }
 
@@ -79,7 +81,7 @@ export async function run(argv, ctx) {
     if (action === 'hash') { out.write(`${intentHash(dir)}\n`); return 0; }
 
     if (action === 'check') {
-      const problems = checkProposal(readFileSync(join(dir, 'proposal.md'), 'utf8'));
+      const problems = checkProposal(readFileSync(join(dir, 'proposal.md'), 'utf8'), { id: basename(dir) });
       if (o.json) writeJson(out, { ok: !problems.length, problems });
       else if (problems.length) out.write(`${problems.map((p) => `✘ ${p}`).join('\n')}\n`); else out.write('✔ La propuesta tiene la estructura requerida.\n');
       return problems.length ? 1 : 0;
@@ -100,7 +102,7 @@ export async function run(argv, ctx) {
     // approve: solo la CI
     if (ctx.env?.GITHUB_ACTIONS !== 'true') throw new UsageError('`approve` solo se ejecuta en GitHub Actions, tras el label `intent-approved` de una persona.');
     if (!o.by || !/^[A-Za-z0-9-]{1,39}$/.test(o.by) || /\[bot\]$/.test(o.by)) throw new UsageError('Falta --by <login de una persona>.');
-    const problems = checkProposal(readFileSync(join(dir, 'proposal.md'), 'utf8'));
+    const problems = checkProposal(readFileSync(join(dir, 'proposal.md'), 'utf8'), { id: basename(dir) });
     if (problems.length) throw new UsageError(`No se puede aprobar una propuesta incompleta:\n${problems.join('\n')}`);
     const hash = intentHash(dir);
     writeFileSync(join(dir, 'approval.json'), `${JSON.stringify({ hash, approved_by: o.by, approved_at: new Date().toISOString(), files: intentFiles(dir) }, null, 2)}\n`);

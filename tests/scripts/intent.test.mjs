@@ -40,9 +40,9 @@ N/A: no toca datos personales
 - Secretos: ninguno
 
 ## Plan de hijos
-| Hijo | Repo |
-|---|---|
-| \`--api\` | back |
+| Hijo | Repo / capa | Rutas | Escenarios | Depende de |
+|---|---|---|---|---|
+| \`--api\` | back | \`src/carrito/\` | SC-1 | — |
 `;
 writeFileSync(join(dir, 'proposal.md'), PROPOSAL);
 writeFileSync(join(dir, 'specs', 'carrito', 'spec.md'), '#### Scenario: SC-TND-7-1 agrega\n- **THEN** 201\n');

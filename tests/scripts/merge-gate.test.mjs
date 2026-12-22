@@ -305,6 +305,8 @@ describe('plantilla merge-bot.yml', () => {
       assert.match(y, /vars\.MERGE_BOT_ENABLED == 'true'/);
       assert.match(y, /timeout-minutes: \d+/);
       assert.match(y, /GH_REPO: \$\{\{ github\.repository \}\}/); // gh corre antes del checkout
+      assert.match(y, /apagado:[\s\S]*MERGE_BOT_ENABLED != 'true'/); // con el bot apagado debe decir por qué, no saltarse en silencio
+      assert.match(y, /GITHUB_STEP_SUMMARY/);
       assert.doesNotMatch(y, /gh pr merge[^\n]*--squash|--admin/);
     }
   });

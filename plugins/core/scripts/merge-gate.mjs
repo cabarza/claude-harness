@@ -44,8 +44,30 @@ export function classifyPr(head, base) {
   return { kind: null };
 }
 
-/** Filas de la tabla "Plan de hijos": [{hijo, rutas[], escenarios[]}]. */
-export function planRows(proposal) {
+/** Clave del ticket a partir del id del change: PBK-117-registro-link-magico → PBK-117. */
+export const ticketKey = (id = '') => /^([A-Z][A-Z0-9]+-\d+)/.exec(id)?.[1] ?? '';
+
+/**
+ * Escenarios de una celda del plan. Acepta IDs completos (SC-PBK-117-6) y abreviados: SC-6, 22 · SC-1 a 17 · -2, -3.
+ * Los abreviados se completan con la clave del ticket; sin clave solo valen los completos.
+ */
+export function expandScenarios(cell = '', key = '') {
+  const out = new Set(cell.match(/SC-[A-Z0-9]+-\d+(-\d+)?/g) ?? []);
+  if (!key) return [...out];
+  const range = (a, b, k) => { const x = Number(a); const y = b === undefined ? x : Number(b); if (y >= x && y - x <= 500) for (let i = x; i <= y; i++) out.add(`SC-${k}-${i}`); };
+  for (const part of cell.split(/[,;]/).map((t) => t.trim())) {
+    // SC-6 · SC-1 a 17 · SC-PBK-117-6 a SC-PBK-117-9
+    let m = /^SC-(?:([A-Z][A-Z0-9]+-\d+)-)?(\d+)(?:\s+a\s+(?:SC-(?:[A-Z][A-Z0-9]+-\d+-)?)?(\d+))?$/.exec(part);
+    if (m) { range(m[2], m[3], m[1] ?? key); continue; }
+    // 22 · -2 · 21 a 24 (continúan la lista anterior)
+    m = /^-?(\d+)(?:\s+a\s+(\d+))?$/.exec(part);
+    if (m) range(m[1], m[2], key);
+  }
+  return [...out];
+}
+
+/** Filas de la tabla "Plan de hijos": [{hijo, capa, rutas[], escenarios[]}]. `key` completa los escenarios abreviados. */
+export function planRows(proposal, key = '') {
   const sec = /^##\s+Plan de hijos\s*$/mi.exec(proposal);
   if (!sec) return [];
   const lines = proposal.slice(sec.index + sec[0].length).split(/^##\s/m)[0].split('\n').filter((l) => l.trim().startsWith('|'));
@@ -58,7 +80,7 @@ export function planRows(proposal) {
   const list = (c) => (c ? [...(c.match(/`([^`]+)`/g) ?? []).map((t) => t.slice(1, -1)), ...(/`/.test(c) ? [] : c.split(/[,;]/).map((t) => t.trim()))] : []).filter((t) => t && t !== '—' && t !== '-');
   return lines.slice(2).map((l) => {
     const c = cells(l);
-    return { hijo: c[0] ?? '', rutas: list(c[iR]), escenarios: iE === -1 ? [] : [...new Set((c[iE] ?? '').match(/SC-[A-Z0-9]+-\d+(-\d+)?/g) ?? [])] };
+    return { hijo: c[0] ?? '', capa: c[1] ?? '', rutas: list(c[iR]), escenarios: iE === -1 ? [] : expandScenarios(c[iE] ?? '', key) };
   });
 }
 
@@ -69,10 +91,38 @@ export const inScope = (file, pattern) => {
   return file === p || file.startsWith(`${p}/`);
 };
 
-/** Patrones permitidos y escenarios exigidos para este PR. */
-export function scopeFor({ kind, part, rows }) {
-  const own = kind === 'child' ? rows.filter((r) => r.hijo.includes(`--${part}`)) : [];
-  const used = own.length ? own : rows;
+/** Datos del repo desde .harness/client.yaml: nombre y rol (schema, api…). */
+export function repoInfo(cwd) {
+  const f = join(cwd, '.harness', 'client.yaml');
+  if (!existsSync(f)) return {};
+  const block = /^repo:\s*\n((?:[ \t]+.*\n?)*)/m.exec(readFileSync(f, 'utf8'))?.[1] ?? '';
+  const get = (k) => new RegExp(`^[ \\t]+${k}:\\s*([^\\s#]+)`, 'm').exec(block)?.[1];
+  return { name: get('name'), role: get('role') };
+}
+
+/** ¿La columna "Repo / capa" de la fila corresponde a este repo? (back + BD → piggy-bank-back) */
+export function rowIsOfRepo(row, repoName = '') {
+  const segs = repoName.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  return (row.capa.toLowerCase().match(/[a-z0-9]+/g) ?? []).some((t) => t.length > 2 && segs.includes(t));
+}
+
+/** El hijo de la rama (`--esquema-ajuste`) usa la fila de su parte base (`--esquema`). */
+const partMatches = (hijo, part) => {
+  const base = /--([a-z0-9-]+)/.exec(hijo)?.[1];
+  return base === part;
+};
+
+/** Patrones permitidos y escenarios exigidos para este PR. Con `repo`, solo cuentan las filas de ese repo. */
+export function scopeFor({ kind, part, rows, repo }) {
+  const mine = repo ? rows.filter((r) => rowIsOfRepo(r, repo)) : [];
+  const base = mine.length ? mine : rows;
+  let own = [];
+  if (kind === 'child') {
+    own = base.filter((r) => partMatches(r.hijo, part));
+    // ajuste o corrección de una parte: --esquema-ajuste usa la fila de --esquema
+    if (!own.length) own = base.filter((r) => { const b = /--([a-z0-9-]+)/.exec(r.hijo)?.[1]; return b && part.startsWith(`${b}-`); });
+  }
+  const used = own.length ? own : base;
   return { patterns: [...new Set(used.flatMap((r) => r.rutas))], rows: used };
 }
 
@@ -133,11 +183,12 @@ export async function evaluate(o, ctx) {
   add('tier', tierOk, `Tier ${tier} (propuesta: ${declared}; diff: ${tri?.tier ?? 'desconocido'}); el bot mergea hasta tier ${maxAllowed}.${tierOk ? '' : ' Lo revisa una persona.'}`, 'human');
 
   // Alcance aprobado
-  const rows = planRows(proposal);
+  const repo = inHub ? {} : repoInfo(ctx.cwd);
+  const rows = planRows(proposal, ticketKey(pr.id));
   const baseline = inHub ? [`openspec/changes/${pr.id}/**`] : ['.harness/locked-tests'];
   let scope = { patterns: [], rows: [] };
   if (!inHub) {
-    scope = scopeFor({ ...pr, rows });
+    scope = scopeFor({ ...pr, rows, repo: repo.name });
     if (!scope.patterns.length) add('alcance', false, 'El plan de hijos no declara rutas para este PR.', 'human');
   }
   const outside = files.filter((f) => !baseline.some((p) => inScope(f, p)) && !(!inHub && isTest(f)) && !scope.patterns.some((p) => inScope(f, p)));
@@ -151,7 +202,8 @@ export async function evaluate(o, ctx) {
   if (!inHub) {
     const required = [...new Set(scope.rows.flatMap((r) => r.escenarios))];
     const reports = o.reports?.length ? findReports(ctx.cwd, o.reports) : [];
-    if (!required.length) add('escenarios', false, 'El plan de hijos no lista los escenarios de este PR.', 'human');
+    if (repo.role === 'schema') add('escenarios', true, 'Repo de esquema: la evidencia es db-proof (checks en verde); los escenarios los prueban los repos de código.');
+    else if (!required.length) add('escenarios', false, 'El plan de hijos no lista los escenarios de este PR.', 'human');
     else if (!reports.length) add('escenarios', false, 'Sin reportes JUnit: no se pudo comprobar que los escenarios tengan test.', 'human');
     else {
       const cases = reports.flatMap((f) => { try { return parseJUnit(readFileSync(f, 'utf8')); } catch { return []; } });

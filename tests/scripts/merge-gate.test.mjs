@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { run, classifyPr, planRows, inScope, scopeFor } from '../../plugins/core/scripts/merge-gate.mjs';
+import { run, classifyPr, planRows, inScope, scopeFor, expandScenarios, ticketKey, repoInfo, rowIsOfRepo } from '../../plugins/core/scripts/merge-gate.mjs';
 import { run as intent } from '../../plugins/core/scripts/intent.mjs';
 import { tmpRepo } from '../helpers/tmp-repo.mjs';
 import { fakeCtx } from '../helpers/fake-ctx.mjs';
@@ -108,6 +108,64 @@ describe('piezas', () => {
     assert.deepEqual(scopeFor({ kind: 'child', part: 'esquema', rows }).patterns, ['changelog/changes/']);
     assert.equal(scopeFor({ kind: 'child', part: 'contrato', rows }).patterns.length, 3);
     assert.equal(scopeFor({ kind: 'parent', part: null, rows }).patterns.length, 3);
+  });
+});
+
+describe('plan de hijos: escenarios abreviados, ajustes y repo', () => {
+  test('ticketKey', () => {
+    assert.equal(ticketKey('PBK-117-registro-link-magico'), 'PBK-117');
+    assert.equal(ticketKey('x'), '');
+  });
+  test('expandScenarios: completos, abreviados, rangos y listas', () => {
+    assert.deepEqual(expandScenarios('SC-PBK-117-6, SC-PBK-117-7', 'PBK-117'), ['SC-PBK-117-6', 'SC-PBK-117-7']);
+    assert.deepEqual(expandScenarios('SC-6, 22', 'PBK-117'), ['SC-PBK-117-6', 'SC-PBK-117-22']);
+    assert.deepEqual(expandScenarios('SC-1 a 3, 21 a 22', 'PBK-117'), ['SC-PBK-117-1', 'SC-PBK-117-2', 'SC-PBK-117-3', 'SC-PBK-117-21', 'SC-PBK-117-22']);
+    assert.deepEqual(expandScenarios('SC-TND-7-1, -2, -3', 'TND-7'), ['SC-TND-7-1', 'SC-TND-7-2', 'SC-TND-7-3']);
+    assert.deepEqual(expandScenarios('SC-6, 22', ''), []);
+    assert.deepEqual(expandScenarios('—', 'PBK-117'), []);
+    assert.deepEqual(expandScenarios('SC-9 a 2', 'PBK-117'), []);
+  });
+  test('planRows completa los escenarios abreviados con la clave del ticket', () => {
+    const md = '## Plan de hijos\n| Hijo | Repo / capa | Rutas | Escenarios | Depende de |\n|---|---|---|---|---|\n| `--esquema` | liquibase | `changelog/changes/` | SC-6, 22 | — |\n| `--api` | back + BD | `src/auth/` | SC-1 a 3 | --esquema |\n';
+    const rows = planRows(md, 'PBK-117');
+    assert.deepEqual(rows[0].escenarios, ['SC-PBK-117-6', 'SC-PBK-117-22']);
+    assert.deepEqual(rows[1].escenarios, ['SC-PBK-117-1', 'SC-PBK-117-2', 'SC-PBK-117-3']);
+    assert.equal(rows[1].capa, 'back + BD');
+  });
+  test('rowIsOfRepo', () => {
+    assert.ok(rowIsOfRepo({ capa: 'liquibase' }, 'piggy-bank-liquibase'));
+    assert.ok(rowIsOfRepo({ capa: 'back + BD' }, 'piggy-bank-back'));
+    assert.ok(!rowIsOfRepo({ capa: 'front' }, 'piggy-bank-back'));
+  });
+  test('scopeFor: --esquema-ajuste usa la fila --esquema; el padre solo cuenta las filas de su repo', () => {
+    const rows = planRows(proposal('medio'), 'TND-7');
+    assert.deepEqual(scopeFor({ kind: 'child', part: 'esquema-ajuste', rows }).patterns, ['changelog/changes/']);
+    assert.deepEqual(scopeFor({ kind: 'parent', part: null, rows, repo: 'tienda-liquibase' }).patterns, ['changelog/changes/']);
+    assert.equal(scopeFor({ kind: 'parent', part: null, rows, repo: 'otro-repo' }).patterns.length, 3);
+  });
+  test('repoInfo lee nombre y rol de .harness/client.yaml', () => {
+    const r = tmpRepo({ files: { '.harness/client.yaml': 'project: X\nrepo:\n  name: piggy-bank-liquibase\n  role: schema\n  stack: liquibase\nhub: h\n' } });
+    assert.deepEqual(repoInfo(r.dir), { name: 'piggy-bank-liquibase', role: 'schema' });
+    assert.deepEqual(repoInfo(root), {});
+    r.cleanup();
+  });
+});
+
+describe('merge-gate: repo de esquema', () => {
+  test('hijo --esquema-ajuste: la evidencia es db-proof, sin JUnit → merge', async () => {
+    const h = await hub(); const r = codeRepo({ 'changelog/changes/0001.sql': '-- changeset\n' });
+    r.write('.harness/client.yaml', 'repo:\n  name: tienda-liquibase\n  role: schema\n');
+    const res = await gate(r, h, [], { head: `feature/${ID}--esquema-ajuste` });
+    assert.equal(res.decision, 'merge', JSON.stringify(res.items ?? res.err));
+    assert.match(res.items.find((i) => i.id === 'escenarios').detail, /db-proof/);
+    r.cleanup();
+  });
+  test('un repo de esquema con checks en rojo sigue bloqueado', async () => {
+    const h = await hub(); const r = codeRepo({ 'changelog/changes/0001.sql': '-- changeset\n' });
+    r.write('.harness/client.yaml', 'repo:\n  name: tienda-liquibase\n  role: schema\n');
+    const res = await gate(r, h, [], { head: `feature/${ID}--esquema-ajuste`, checks: 'red' });
+    assert.equal(res.decision, 'blocked');
+    r.cleanup();
   });
 });
 

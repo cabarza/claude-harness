@@ -41,6 +41,13 @@ Además, el plan completo es `human` si hay:
 
 Un plan sin cambios es `auto`.
 
+Ajustes al implementar, todos más estrictos que lo anterior:
+- `aws_route53_record` solo es `auto` si el nombre tiene la etiqueta `staging` o `dev`.
+- `overwrite` (SSM) y `allow_overwrite` (Route53) son `human`: pisan un recurso vivo.
+- Bajar `retention_in_days` de un log group es `human`.
+- Las alarmas solo pueden tener acciones de SNS (una alarma también puede invocar Lambda).
+- Un plan sin configuración es `human`.
+
 ### `infra-apply.yml`
 1. Plan guardado, `show -json`, `harness plan-gate`, resumen en el job (veredicto, motivos, digest).
 2. `auto`: aplica el plan guardado.
@@ -56,7 +63,7 @@ Mientras haya un cambio `human` sin aprobar, los apply siguientes también se de
 Ejecuta el mismo `plan-gate` sobre el plan del PR y deja el veredicto en el resumen. Es informativo; el freno real está en el apply.
 
 ### Merge bot
-En un repo con `infra/tofu`, `harness merge-gate` devuelve `human` si el PR toca `.github/**`, porque ahí están el freno y el pin del CLI. En los demás repos no cambia nada.
+En un repo con `infra/tofu`, `harness merge-gate` devuelve `human` si el PR toca `.github/**` (ahí están el freno y el pin del CLI), agrega un `*.tf.json`, o cambia un `.tf` con `provisioner`, data `external`/`http` o un `source` que no sea local ni `hashicorp/aws` (es código que corre en el `plan`, antes del freno). En los demás repos no cambia nada.
 
 ### Propagación
 `infra-apply.yml` e `infra-plan.yml` pasan a ser plantillas gestionadas por `harness sync`, y la plantilla `tofu` las incluye.

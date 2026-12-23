@@ -97,7 +97,7 @@ Las skills se cargan solas cuando la tarea coincide con su descripción. No hace
 | 3 | — | Genera el scaffold y abre el **PR de footprint** (ver lista abajo) |
 | 4 | Revisa y mergea el PR de footprint | — |
 | 5 | Configura **a mano** el repo: merge solo por PR (disciplina), squash/merge commit, borrado automático de ramas, `.github/prod-approvers`. Sin rulesets (plan Free, §28) | Te entrega el checklist exacto; `guard-direct-push.yml` alerta de pushes directos |
-| 6 | Ejecuta `task infra:bootstrap` (`tofu apply`: VPC, EC2, ECR, SSM, roles OIDC por ambiente) | Prepara el plan (`infra-plan.yml` lo comenta en el PR) |
+| 6 | Ejecuta `task infra:bootstrap` (`tofu apply`: VPC, EC2, ECR, SSM, roles OIDC por ambiente) | Prepara el plan (`infra-plan.yml` lo deja en el resumen del job) |
 | 7 | Verifica la fase 0: pruebas de abuso de hooks e IAM en verde | Las ejecuta y reporta |
 | 8 | Sigue con el **Flujo B** para el primer feature | — |
 
@@ -337,3 +337,29 @@ vars:
 - `apply` usa el manifiesto y el `backend.tf` de `origin/develop`: un cambio local no se carga.
 - No puede tocar `MERGE_BOT_*`, `INFRA_*`, `DEPLOY_ENABLED`, `HUB_REPO`, `*_APP_CLIENT_ID` ni `HARNESS_*`, y rechaza secretos y outputs `sensitive`.
 - Los repos se buscan en `project.repos` del perfil, o en `--repos-dir`.
+
+## 16. Infraestructura autónoma (`harness plan-gate`, §32 S6)
+Al mergear a `develop` en el repo de infra, `infra-apply.yml` planifica, clasifica el plan y decide.
+
+| Se aplica solo | Espera tu aprobación |
+|---|---|
+| Parámetros SSM `String`/`StringList` | Borrar, reemplazar, importar o mover recursos |
+| Log groups (sin bajar la retención) y alarmas que avisan por SNS | IAM, red, cómputo y cualquier tipo fuera de la lista |
+| Tópicos SNS sin política; DNS A/AAAA/CNAME con `staging` o `dev` en el nombre | Todo lo de prod y los `SecureString` |
+| Cambios que solo tocan tags | `provisioner`, data `external`/`http`, proveedores distintos de AWS |
+
+La lista vive en el CLI del harness: el repo de infra no puede ampliarla.
+
+**Aprobar.** La corrida detenida trae en su resumen el veredicto, el motivo por recurso, el digest y el comando:
+```bash
+gh workflow run infra-apply.yml -R <owner>/<repo-infra> --ref develop -f aprobar=<digest>
+```
+Vuelve a planificar y aplica solo si el digest es el mismo. Si además destruye algo, sigue haciendo falta `INFRA_ALLOW_DESTROY=true`. El agente no puede lanzar ese comando.
+
+Mientras haya un cambio sin aprobar, las corridas siguientes también se detienen, porque su plan lo incluye.
+
+**Puesta en marcha (en este orden).**
+1. Publica el tag del harness.
+2. `harness sync <repo-infra> --apply`; el PR lo mergea una persona.
+3. Solo después, cambia la rama por defecto a `develop`: `gh repo edit <owner>/<repo-infra> --default-branch develop`. Sin eso no existe el `workflow_dispatch` para aprobar.
+

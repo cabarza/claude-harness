@@ -1,18 +1,19 @@
 # Menos minutos de GitHub Actions y E2E local con evidencia en el PR
 
-Fecha: 2026-12-23. Estado: por aprobar.
+Fecha: 2026-12-23. Estado: aprobado el 2026-12-23.
 
 ## Intención
 
 El consumo de GitHub Actions está llegando al límite de 3.000 minutos al mes, demasiado para el trabajo que se hace.
-Medición del 1 al 23 de diciembre en los cinco repos con ejecuciones de PiggyBank (calculada job por job): 2.874
-minutos facturables para 1.775 de ejecución real.
+Medición en los cinco repos con ejecuciones de PiggyBank, calculada job por job: 2.874 minutos facturables para 1.775
+de ejecución real. Las ejecuciones empiezan el 9 de diciembre y unos 2.000 minutos son del 18 al 23.
 
 Además, faltan pruebas end-to-end: el `test:e2e` del back solo imprime un mensaje y el front no tiene ninguna.
 
 ## Objetivos
 
-- Bajar a cerca de 1.700 minutos al mes sin depender de la máquina de la persona para la CI.
+- Gastar cerca de un 75 % menos: la CI de GitHub corre una vez por cambio, en el PR hacia `develop`. Al ritmo del
+  18 al 23 de diciembre son unos 2.500 minutos al mes, con poco margen.
 - Pruebas E2E web de la aplicación completa, en Docker local, al terminar el desarrollo y antes del PR a `develop`.
 - El resultado queda en el PR y el merge bot lo exige.
 
@@ -27,11 +28,12 @@ Además, faltan pruebas end-to-end: el `test:e2e` del back solo imprime un mensa
 
 Minutos:
 
-| Opción | Costo | Decisión |
+| Opción | Efecto | Decisión |
 |---|---|---|
 | Runner propio en Docker | 0 minutos hoy, pero depende de la máquina | Descartada |
-| Recortar disparadores en runners de GitHub | ~1.700 min/mes | **Elegida** |
-| CI solo después de integrar | La más barata, pero el merge bot se queda sin evidencia | Descartada |
+| Recortar solo disparadores redundantes | ~42 % menos: no alcanza al ritmo actual | Descartada |
+| CI solo en el PR hacia `develop`; PR hijos con evidencia local | ~75 % menos | **Elegida** |
+| CI solo después de integrar | La más barata, pero nada verifica antes de llegar a `develop` | Descartada |
 
 E2E:
 
@@ -42,23 +44,37 @@ E2E:
 
 ## Parte 1: minutos
 
-| Cambio | Ahorro estimado (min/mes) |
-|---|---|
-| `ci` deja de correr en push a ramas de trabajo: `push: branches: [develop]` + `pull_request` | ~650 |
-| La imagen no se construye en PR | ~400 |
-| La imagen se construye una sola vez al integrar (hoy el job `build` y el `publish` la construyen cada uno) | ~170 |
-| `pr-title` solo en PR hacia `develop` y `main` | menor |
+Sobre los mismos 2.874 minutos:
 
-- `main` se verifica en el PR de promoción `develop → main`; no se agrega CI por push a `main`.
-- Los PR hijo → padre conservan su CI: el merge bot la necesita.
-- `concurrency` con `cancel-in-progress` solo para PR en las plantillas que no lo tienen.
+| Qué | Hoy | Queda |
+|---|---|---|
+| CI en push a ramas y al integrar | 883 | 0 |
+| CI, imagen y web en PR hijo → padre | 372 | 0 |
+| Imagen y web en PR hacia `develop` | 237 | 0 |
+| `pr-title`, `guard-direct-push`, `tracker-sync` | 504 | ~0 |
+| CI en el PR hacia `develop` | 323 | 323 |
+| Imagen y web al integrar (sin construir dos veces) | 382 | ~230 |
+| Merge bot, deploy, infra y releases | 173 | ~180 |
+
+- `ci.yml`: solo `pull_request` con `branches: [develop, main]`.
+- `pr-title.yml` se elimina; el título lo valida el merge gate, sin minutos extra.
+- `guard-direct-push.yml` pasa a una revisión diaria.
+- `tracker-sync.yml` corre solo cuando mergea una persona, o en el PR de archivo; en el resto comenta el merge bot.
 - La plantilla `expo` pierde el job `e2e-web`.
-- Repos existentes: `ci.yml` no es un archivo gestionado, así que `harness sync` reescribe solo sus disparadores
-  (como hoy reescribe el tag del CLI). `pr-title.yml` se actualiza igual.
-- `image.yml` del back y de liquibase son propios de PiggyBank: se cambian por PR en cada repo.
+- La imagen y la web se siguen publicando al integrar: el despliegue está activado.
 
-**Riesgo aceptado:** un Dockerfile roto para arm64 se detecta al integrar en `develop`, no en el PR. El E2E local
-construye la imagen, pero para la arquitectura de la máquina.
+### Evidencia local en los PR hijos
+
+`harness evidence run` exige el árbol limpio, corre `task ci` y, si pasa, escribe
+`.harness/evidence/<rama>.json` con la huella del código (`git ls-tree -r HEAD` sin `.harness/evidence/`), la fecha y
+los casos de los JUnit de esa corrida (nombre y estado). El merge bot, en un PR hijo → padre, bloquea si falta el
+archivo o la huella no coincide, y cuenta esos casos para los escenarios. El bot se dispara con `pull_request_target`,
+que desde diciembre de 2025 toma el workflow de la rama por defecto.
+
+En el PR padre → `develop` el bot exige que la CI haya corrido de verdad: sin checks no hay merge.
+
+**Riesgo aceptado:** en los PR hijos la verificación la reporta la máquina del agente. La verificación independiente
+ocurre una vez, con todo junto, antes de llegar a `develop`. Un Dockerfile roto para arm64 se detecta al integrar.
 
 ## Parte 2: E2E local
 
@@ -81,10 +97,10 @@ No corre en hooks ni en la CI. Si el E2E falla, no se abre el PR: se corrige y s
 
 ### Evidencia
 
-`.harness/e2e/<change-id>.json` en la rama padre de cada repo involucrado:
+`.harness/evidence/e2e-<change-id>.json` en la rama padre de cada repo involucrado:
 
 - resultado por escenario (`SC-*`, pasó o falló, duración);
-- huella del código de cada repo probado: hash de `git ls-tree -r HEAD` sin `.harness/`;
+- huella del código de cada repo probado: hash de `git ls-tree -r HEAD` sin `.harness/evidence/`;
 - fecha.
 
 Solo datos sintéticos; sin trazas, capturas ni contenido de correos. Las trazas de Playwright quedan en local.
@@ -96,10 +112,10 @@ Se activa por repo con `e2e: required` en `.harness/client.yaml`.
 | PR | Regla |
 |---|---|
 | Padre → `develop` | `blocked` si falta la evidencia, algún escenario falló o la huella no coincide con `HEAD`. Los escenarios en verde de la evidencia cuentan junto con los JUnit de la CI. |
-| Hijo → padre | No exige E2E. Un escenario cuyo test está en `e2e/` se informa como diferido al PR padre. |
+| Hijo → padre | No exige E2E (sí la evidencia de la parte 1). Un escenario cuyo test está en `e2e/` se informa como diferido al PR padre. |
 | `develop` → `main` | Sin cambios: lo mergea una persona. |
 
-- `.harness/e2e/**` queda dentro del alcance permitido del PR.
+- `.harness/evidence/**` queda dentro del alcance permitido del PR.
 - Si `develop` se mezcla en la rama y cambia el código, la huella deja de coincidir y hay que repetir el E2E.
 - `file-guard` impide que el agente edite la evidencia a mano: solo la escribe el comando.
 
@@ -114,5 +130,6 @@ a ese código, no que sea imposible falsificarla. El `file-guard` es una discipl
 
 ## Despliegue
 
-Versión 0.2.19 del harness. Después, en PiggyBank: `harness sync` en cada repo, `image.yml` en back y liquibase, y en el
-front la suite E2E con `e2e: required` activado cuando el primer recorrido esté en verde.
+Dos planes: primero los minutos (versión 0.2.19), después el E2E. En PiggyBank: `harness sync` en cada repo, `image.yml`
+en back y liquibase, `web.yml` en front, y promover `develop → main` en cada repo para que el merge bot nuevo quede
+activo, porque GitHub lo toma de la rama por defecto.

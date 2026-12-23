@@ -25,11 +25,20 @@ Valores de secretos (siguen en `harness secrets`), crear environments de GitHub,
 tofu_dir: infra/tofu/providers/aws
 backend: { bucket: piggybank-tfstate, region: us-east-1 }
 vars:
-  - { name: DEPLOY_INSTANCE_ID, repos: [piggy-bank-back, piggy-bank-liquibase], env: staging,
-      output: app_instances.staging.instance_id, description: Instancia donde se despliega }
-  - { name: APP_BASE_URL, repos: [piggy-bank-back], env: staging, file: deploy/envs/staging.env,
-      output: web_sites.staging.site_url }
-  - { name: AWS_REGION, repos: [piggy-bank-back], env: all, value: us-east-1 }
+  - name: DEPLOY_INSTANCE_ID
+    repos: [piggy-bank-back, piggy-bank-liquibase]
+    env: staging
+    output: app_instances.staging.instance_id
+    description: Instancia donde se despliega
+  - name: APP_BASE_URL
+    repos: [piggy-bank-back]
+    env: staging
+    file: deploy/envs/staging.env
+    output: web_sites.staging.site_url
+  - name: AWS_REGION
+    repos: [piggy-bank-back]
+    env: all
+    value: us-east-1
 ```
 - Valor: `output` (ruta dentro de `tofu output -json`, con `format: "https://{}"` opcional) o `value` fijo.
 - Destino: sin `file`, una variable de GitHub. `dev`, `staging` y `prod` van al environment de GitHub (`prod` → `production`); `all` va a nivel de repo, donde también la lee prod. Con `file`, una línea `NOMBRE=valor` en ese archivo.
@@ -40,7 +49,9 @@ vars:
 - `harness env docs [--check]`: genera `docs/variables.md` con nombre, repo, ambiente, origen, destino y descripción, más los **nombres** de los secretos de cada `deploy/secrets.yaml`. Sin valores de secretos.
 
 ### Límites
-- `apply` lee el manifiesto de `origin/develop`, no del árbol de trabajo: el agente no puede cargar un valor que no pasó por un PR.
+- `apply` hace `fetch` y lee el manifiesto y el `backend.tf` de `origin/develop`, no del árbol de trabajo: el agente no puede cargar un valor que no pasó por un PR ni apuntar a otro estado.
+- `bash-guard` niega redefinir `HARNESS_GH_BIN` o `HARNESS_TOFU_BIN` al invocar `harness env`.
+- Un destino `file` es siempre `deploy/envs/<env>.env` de ese mismo ambiente.
 - Nombres que el comando rechaza, porque son frenos o identidades: `MERGE_BOT_*`, `INFRA_*`, `DEPLOY_ENABLED`, `HUB_REPO`, `*_APP_CLIENT_ID`, `HARNESS_*`.
 - Rechaza outputs marcados `sensitive`, valores con forma de secreto y nombres con `SECRET`, `TOKEN`, `PASSWORD` o `PRIVATE_KEY`.
 - La salida y la documentación muestran valores no secretos; nunca el resto del estado.

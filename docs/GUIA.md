@@ -128,7 +128,7 @@ develop ──► feature/PROJ-123-login-otp            (padre, efímera)
 | 2 | — | `/propose PROJ-123` | `harness tracker get` (PII redactada) → si el ticket es de una sola capa, pregunta si seguir así o juntarlo con sus tickets relacionados → triage → propuesta de 1 página o menos con bloque de datos → escenarios `SC-PROJ-123-n` → rama padre desde `develop` → ticket a *In Progress* |
 | 3 | **Aprueba el intent**: validas la propuesta y pones el label `intent-approved` en su PR (cualquier tier), o se lo pides al agente: lo pone solo tras tu confirmación y el hook pide otra. Revisa escenarios, tier, liberación e infraestructura y configuración; en tier alto, también el threat model | La CI valida la propuesta y commitea `approval.json` con el hash del intent (acuerdo §32 S1) | `/apply` exige `harness intent verify` |
 | 4 | — | `/apply --parallel` | **Oleada 1:** `contract-author` (OpenAPI + codegen). **Oleada 2:** hasta 3 `test-writer` hacen commit de los tests en rojo, que quedan bloqueados. **Oleada 3:** hasta 3 `implementer` trabajan en worktrees hasta dejarlos en verde. Un hook verifica cada subagente al terminar (`SubagentStop`) |
-| 5 | Solo si el bot comenta `requiere una persona` (fuera del plan, intent sin aprobar, PR no automatizable; el tier no bloquea): revisas y mergeas tú | Abre un PR por hijo hacia la rama padre. El **merge bot** (`merge-bot.yml`) los mergea cuando `harness merge-gate` da `merge` | La CI corre en cada push y en cada PR |
+| 5 | Solo si el bot comenta `requiere una persona` (fuera del plan, intent sin aprobar, PR no automatizable; el tier no bloquea): revisas y mergeas tú | Abre un PR por hijo hacia la rama padre. El **merge bot** (`merge-bot.yml`) los mergea cuando `harness merge-gate` da `merge` | La CI de GitHub corre solo en el PR hacia `develop` o `main`; los hijos se verifican en local |
 | 6 | — | `/verify --e2e` | unit, integración, E2E en compose efímero, DB-proof, spec-coverage, mutation según tier |
 | 7 | — | `/review` | gitleaks, Semgrep, Spectral, oasdiff, squawk → revisores IA solo si hay hallazgos → PR padre → `develop` con título Conventional Commit; el ticket pasa a *In Review* |
 | 8 | — | Si la CI falla: `/ci-fix` | Máximo 2 intentos; después te avisa. Un job con falla de infra **lo relanzas tú** |
@@ -365,3 +365,24 @@ Mientras haya un cambio sin aprobar, las corridas siguientes también se detiene
 2. `harness sync <repo-infra> --apply`; el PR lo mergea una persona.
 3. Solo después, cambia la rama por defecto a `develop`: `gh repo edit <owner>/<repo-infra> --default-branch develop`. Sin eso no existe el `workflow_dispatch` para aprobar.
 
+## 17. Minutos de GitHub Actions y evidencia local (`harness evidence`)
+
+La CI de GitHub corre **una vez por cambio**, en el PR hacia `develop` (y en la promoción a `main`). No corre en pushes a ramas ni en los PR hijo → padre. `guard-direct-push` revisa una vez al día y el título del PR lo valida `harness merge-gate`.
+
+En los PR hijos la prueba la deja el agente:
+
+```bash
+harness evidence run     # árbol limpio, corre `task ci` y escribe .harness/evidence/<rama>.json
+git add .harness/evidence && git commit -m "chore: evidencia de verificación" && git push
+harness evidence check   # ¿sigue vigente?
+```
+
+La evidencia queda ligada a la huella del código: cualquier cambio posterior la vence. El bot no mergea un hijo sin ella, ni un PR a `develop` sin CI en verde. Riesgo aceptado: en los hijos la verificación la reporta la misma máquina donde trabaja el agente.
+
+**Llevarlo a un proyecto existente** (una vez, en este orden):
+
+1. Publica el tag de la versión y corre `harness sync <repos> --apply`.
+2. Mergea los PR. Revisa los avisos de `sync`: un `ci.yml` con disparadores propios se cambia a mano.
+3. **Promueve `develop → main`** en cada repo: GitHub toma `merge-bot.yml` de la rama por defecto. Hasta entonces los PR hijos no se mergean solos.
+4. Los workflows propios del proyecto que construyen imagen o web en cada PR se recortan por PR aparte: `sync` no los toca.
+5. Las ramas abiertas antes del cambio siguen con los disparadores viejos hasta que traigan `develop`.

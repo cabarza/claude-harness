@@ -49,7 +49,7 @@ Mapa "qué se verifica dónde" (extracto):
 | Qué | Herramienta | Dónde | Tipo |
 |---|---|---|---|
 | Nombre de rama y base | `harness branch-check` | `ci.yml` | preventivo si la persona revisa el check |
-| Título Conventional + ticket | commitlint | `pr-title.yml` | preventivo (revisión) |
+| Título Conventional + ticket | commitlint | `harness merge-gate` en `merge-bot.yml` | preventivo (revisión) |
 | Push directo a `main`/`develop` | API de commits/PRs | `guard-direct-push.yml` | **detectivo** |
 | Tests no debilitados | `harness test-integrity` | `ci.yml` | preventivo (revisión) |
 | CVE crítico con fix | Trivy | `_build-image.yml` | bloqueante |

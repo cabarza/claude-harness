@@ -1,0 +1,17 @@
+# Avisa al merge bot de los PR hijo → padre, que no tienen CI. El job se salta siempre: no usa runner ni minutos;
+# basta con que la corrida exista para que merge-bot.yml se dispare (workflow_run) desde la rama por defecto, sin
+# que este PR pueda cambiar lo que el bot ejecuta. Gestionado por `harness sync`: no editar en el repo.
+name: pr-signal
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited, labeled, unlabeled]
+    branches: ['feature/**']
+permissions:
+  contents: read
+jobs:
+  signal:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - run: exit 0

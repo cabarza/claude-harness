@@ -19,7 +19,8 @@ Nombres del MVP (acuerdo §31): `cd-dev.yml`, `cd-staging.yml` y `cd-prod.yml`, 
 | `e2e.yml` | PR según tier, `develop`, nightly condicionado | E2E en `compose.e2e.yaml` |
 | `_build-image.yml` · `_deploy.yml` | `workflow_call` | Build + SBOM + firma; deploy por target |
 | `promote-main.yml` | manual (cron opcional) | Abre el PR `develop → main` si hay commits nuevos |
-| `merge-bot.yml` | `workflow_run` de `ci`, `pull_request_target` sobre `feature/**` (PR hijos, con evidencia local) o manual | Evalúa con `harness merge-gate` y mergea hijo → padre y padre → `develop` si se cumplen todas las condiciones (§32 S2). Comenta el resultado en el PR | `contents: write`, `pull-requests: write` con el token de la GitHub App de merge | Apagable con `MERGE_BOT_ENABLED`; `MERGE_BOT_MAX_TIER` (opcional) limita el tier; nunca hacia `main` |
+| `merge-bot.yml` | `workflow_run` de `ci`, de `pr-signal` (PR hijos, con evidencia local) o manual | Evalúa con `harness merge-gate` y mergea hijo → padre y padre → `develop` si se cumplen todas las condiciones (§32 S2). Comenta el resultado en el PR | `contents: write`, `pull-requests: write` con el token de la GitHub App de merge | Apagable con `MERGE_BOT_ENABLED`; `MERGE_BOT_MAX_TIER` (opcional) limita el tier; nunca hacia `main` |
+| `pr-signal.yml` | PR sobre `feature/**` | Job siempre saltado (0 minutos): solo dispara el merge bot en los PR hijos. No se usa `pull_request_target` | `contents: read` | CI |
 | `sync-develop.yml` | push a `main` | Back-merge `main → develop` por PR si `main` tiene commits que `develop` no (un push directo dispararía `guard-direct-push.yml`) |
 | `infra-plan.yml` | PR en `infra/**` (con `INFRA_ENABLED`) | `tofu plan` y veredicto de `harness plan-gate` en el resumen del job |
 | `infra-apply.yml` | push a `develop` en `infra/**`, o manual con `aprobar=<digest>` | Aplica solo lo rutinario de staging según `harness plan-gate`; lo demás espera la aprobación de una persona (§32 S6) |

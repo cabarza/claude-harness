@@ -17,7 +17,8 @@ const PLUGIN = join(here, '..');
 const HELP = `Uso: harness sync [<repo>...] [--version X.Y.Z] [--base develop] [--check | --apply] [--owner <org>] [--skip-tag-check] [--json]
 
 Alinea los repos con la versión del harness: re-renderiza merge-bot.yml, intent-approval.yml, infra-apply.yml,
-infra-plan.yml y guard-direct-push.yml desde las plantillas (si el repo ya los tiene); deja ci.yml solo en PR hacia
+infra-plan.yml, guard-direct-push.yml y pr-signal.yml desde las plantillas (si el repo ya los tiene; pr-signal.yml se
+agrega donde haya merge-bot.yml); deja ci.yml solo en PR hacia
 develop o main, borra pr-title.yml, ajusta tracker-sync.yml y sube el pin \`ref: vX.Y.Z\` del checkout de claude-harness en el resto de workflows.
 Compara contra origin/<base>, no contra tu árbol de trabajo.
 
@@ -38,6 +39,7 @@ const MANAGED = [
   { path: '.github/workflows/infra-apply.yml', tpl: 'tofu/.github/workflows/infra-apply.yml' },
   { path: '.github/workflows/infra-plan.yml', tpl: 'tofu/.github/workflows/infra-plan.yml' },
   { path: '.github/workflows/guard-direct-push.yml', tpl: 'common/.github/workflows/guard-direct-push.yml' },
+  { path: '.github/workflows/pr-signal.yml', tpl: 'common/.github/workflows/pr-signal.yml' },
 ];
 const PIN_RE = /(repository:[^\n]*claude-harness\s*\n\s*ref:\s*)v\d+\.\d+\.\d+/g;
 
@@ -77,6 +79,11 @@ export function plan({ cwd, ref, version, warnings = [] }) {
     const m = MANAGED.find((x) => x.path === path);
     const after = m ? render(readFileSync(join(PLUGIN, 'templates', m.tpl), 'utf8'), { HARNESS_VERSION: version }) : trim(path, before, warnings)?.replace(PIN_RE, `$1v${version}`) ?? null;
     if (after !== before) changes.push({ path, before, after });
+  }
+  // Sin pr-signal.yml el merge bot no se entera de los PR hijo (no tienen CI).
+  const SIGNAL = '.github/workflows/pr-signal.yml';
+  if (files.includes('.github/workflows/merge-bot.yml') && !files.includes(SIGNAL)) {
+    changes.push({ path: SIGNAL, before: null, after: readFileSync(join(PLUGIN, 'templates', 'common', SIGNAL), 'utf8') });
   }
   return changes;
 }

@@ -37,7 +37,7 @@ describe('harness sync', () => {
   test('plan: sube el pin de un ci.yml y re-renderiza merge-bot.yml', () => {
     const r = repo({ '.github/workflows/ci.yml': CI_OLD, '.github/workflows/merge-bot.yml': render(tpl('common/.github/workflows/merge-bot.yml'), { HARNESS_VERSION: '0.2.1' }), 'README.md': 'x' });
     const ch = plan({ cwd: r.dir, ref: 'origin/develop', version: '9.9.9' });
-    assert.deepEqual(ch.map((c) => c.path).sort(), ['.github/workflows/ci.yml', '.github/workflows/merge-bot.yml']);
+    assert.deepEqual(ch.map((c) => c.path).sort(), ['.github/workflows/ci.yml', '.github/workflows/merge-bot.yml', '.github/workflows/pr-signal.yml']);
     assert.match(ch.find((c) => c.path.endsWith('ci.yml')).after, /ref: v9\.9\.9/);
     assert.equal(ch.find((c) => c.path.endsWith('merge-bot.yml')).after, render(tpl('common/.github/workflows/merge-bot.yml'), { HARNESS_VERSION: '9.9.9' }));
   });
@@ -111,6 +111,12 @@ describe('harness sync', () => {
       assert.equal(out['guard-direct-push.yml'], tpl('common/.github/workflows/guard-direct-push.yml'));
       assert.match(out['tracker-sync.yml'], /merged_by\.type != 'Bot'/);
       assert.match(out['tracker-sync.yml'], /KEY: ZZZ/);
+    });
+    test('donde hay merge bot, agrega pr-signal.yml; idempotente', () => {
+      const bot = render(tpl('common/.github/workflows/merge-bot.yml'), { HARNESS_VERSION: '9.9.9' });
+      const out = changesOf({ '.github/workflows/merge-bot.yml': bot });
+      assert.equal(out['pr-signal.yml'], tpl('common/.github/workflows/pr-signal.yml'));
+      assert.deepEqual(changesOf({ '.github/workflows/merge-bot.yml': bot, '.github/workflows/pr-signal.yml': out['pr-signal.yml'] }), {});
     });
     test('--apply borra pr-title.yml con git rm', async () => {
       const a = repo({ '.github/workflows/pr-title.yml': 'uses: amannn/action-semantic-pull-request@abc\n', 'README.md': 'x' });

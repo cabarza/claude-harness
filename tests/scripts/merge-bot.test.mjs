@@ -1,6 +1,6 @@
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, rmSync, readFileSync, chmodSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync, readFileSync, chmodSync, mkdirSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -39,15 +39,31 @@ const check = (workflowName, conclusion) => ({ __typename: 'CheckRun', workflowN
 const pr = (checks) => ({ number: 7, state: 'OPEN', headRefName: 'feature/ABC-1-x', baseRefName: 'develop', headRefOid: 'abc', isDraft: false, reviewDecision: '', labels: [], statusCheckRollup: checks, title: 'feat: x', body: '' });
 
 describe('merge-bot.yml', () => {
-  test('se dispara también con pull_request_target sobre ramas de change', () => {
-    assert.match(YML, /pull_request_target:\n    types: \[opened, synchronize, reopened, ready_for_review, edited, labeled, unlabeled\]\n    branches: \['feature\/\*\*'\]/);
-    assert.match(YML, /workflow_run:\n    workflows: \[ci\]/);
+  const PLUGIN_TPL = new URL('../../plugins/core/templates/common/.github/workflows/', import.meta.url);
+  test('ningún workflow del harness usa pull_request_target (lo prohíben los proyectos)', () => {
+    for (const f of readdirSync(PLUGIN_TPL)) assert.doesNotMatch(readFileSync(new URL(f, PLUGIN_TPL), 'utf8'), /pull_request_target/, f);
   });
-  test('con token de la App: solo PR de este repo y sin caché de paquetes', () => {
-    assert.match(YML, /github\.event_name == 'pull_request_target' && github\.event\.pull_request\.head\.repo\.full_name == github\.repository/);
+  test('pr-signal: avisa los PR sobre ramas de change sin gastar minutos ni usar secretos', () => {
+    const y = readFileSync(new URL('pr-signal.yml', PLUGIN_TPL), 'utf8');
+    assert.match(y, /\nname: pr-signal\non:\n  pull_request:\n    types: \[opened, synchronize, reopened, ready_for_review, edited, labeled, unlabeled\]\n    branches: \['feature\/\*\*'\]\n/);
+    assert.match(y, /if: github\.event_name != 'pull_request'\n/); // siempre falso: el job se salta y no usa runner
+    assert.match(y, /timeout-minutes: \d+/);
+    assert.doesNotMatch(y, /secrets\.|uses:/);
+  });
+  test('el bot escucha a ci cuando termina y a pr-signal cuando se pide, solo de este repo', () => {
+    assert.match(YML, /workflow_run:\n    workflows: \[ci, pr-signal\]\n(    #.*\n)*    types: \[requested, completed\]/);
+    const cond = /github\.event\.workflow_run\.head_repository\.full_name == github\.repository && \(\(github\.event\.workflow_run\.name == 'ci' && github\.event\.action == 'completed'\) \|\| \(github\.event\.workflow_run\.name == 'pr-signal' && github\.event\.action == 'requested'\)\)/g;
+    assert.equal([...YML.matchAll(cond)].length, 2, 'en apagado y en evaluate');
+  });
+  test('sin caché de paquetes y sin ejecutar nada del PR', () => {
     assert.match(YML, /package-manager-cache: false/);
     assert.match(YML, /rm -rf \.harness-cli \.hub/);
     assert.doesNotMatch(YML, /(pnpm|npm|yarn|task) (install|ci|run)\b/);
+  });
+  test('el check de pr-signal, aún en cola, no deja el PR esperando', () => {
+    const env = { INPUT_PR: '7', RUN_PR: '', RUN_SHA: '' };
+    const queued = { __typename: 'CheckRun', workflowName: 'pr-signal', status: 'QUEUED', conclusion: '' };
+    assert.equal(runStep('Hechos del PR', { pr: pr([queued]), env }).out.checks, 'green');
   });
   test('ci_ran exige un check verde del workflow ci', () => {
     const env = { INPUT_PR: '7', RUN_PR: '', RUN_SHA: '' };
@@ -55,6 +71,12 @@ describe('merge-bot.yml', () => {
     assert.equal(runStep('Hechos del PR', { pr: pr([]), env }).out.ci_ran, 'false');
     assert.equal(runStep('Hechos del PR', { pr: pr([check('ci', 'SKIPPED'), check('web', 'SUCCESS')]), env }).out.ci_ran, 'false');
     assert.equal(runStep('Hechos del PR', { pr: pr([]), env }).out.title, 'feat: x');
+  });
+  test('una rama que no es de un change (release, promoción, chore) se salta sin buscarla en el hub', () => {
+    const env = { INPUT_PR: '7', RUN_PR: '', RUN_SHA: '' };
+    const res = runStep('Hechos del PR', { pr: { ...pr([]), headRefName: 'release-please--branches--develop--components--x' }, env });
+    assert.equal(res.out.skip, 'true');
+    assert.equal(runStep('Hechos del PR', { pr: pr([]), env }).out.skip, 'false');
   });
   test('harness merge-gate recibe --title y --ci-ran', () => {
     const s = script('harness merge-gate');

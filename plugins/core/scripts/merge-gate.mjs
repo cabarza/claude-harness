@@ -7,6 +7,7 @@ import { resolveBase, git } from '../lib/git.mjs';
 import { parseCli, UsageError, writeJson, matchGlob } from './_util.mjs';
 import { planRows, expandScenarios, ticketKey } from '../lib/plan.mjs';
 import { infraRisks } from '../lib/infra-merge.mjs';
+import { codeHash, readEvidence, isEvidence } from '../lib/evidence.mjs';
 
 export { planRows, expandScenarios, ticketKey };
 import { run as runIntent } from './intent.mjs';
@@ -24,6 +25,8 @@ Decide si un PR se puede mergear sin una persona. Salidas (exit):
 
   --head-ref / --base-ref   ramas del PR (feature/<id>--<parte> → feature/<id>, o feature/<id> → develop)
   --checks <estado>         estado de los checks de GitHub, calculado por el workflow
+  --ci-ran                  el workflow ci corrió y pasó en el PR (obligatorio en padre → develop)
+  --title <texto>           título del PR; debe ser un Conventional Commit
   --draft                   el PR es borrador
   --changes-requested       hay una revisión que pide cambios
   --labels a,b              labels del PR (HARNESS_LABELS para test-integrity)
@@ -32,12 +35,14 @@ Decide si un PR se puede mergear sin una persona. Salidas (exit):
   --max-tier <tier>         tier más alto que el bot puede mergear: bajo|medio|alto. Por defecto alto (el tier no bloquea:
                             el intent aprobado ya cubre el riesgo). Úsalo para restringir el bot, p. ej. --max-tier medio
   --json                    salida JSON
+En un PR hijo → padre no hay CI: exige la evidencia commiteada de \`harness evidence run\` para el código de HEAD.
 En un repo con infra/tofu el bot solo mergea recursos y data de AWS, variables, locals, outputs, llamadas a módulos
 locales, *.tfvars y documentación. .github/**, proveedores, backend y cualquier otro archivo de infra/ son human (S6).
 Un PR hacia main nunca es automatizable (§32 S7).
 `;
 
 export const BLOCK_LABELS = ['no-merge-bot', 'do-not-merge', 'hold', 'wip'];
+const TITLE_RE = /^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^)]+\))?!?: \S/;
 const CHILD_RE = /^feature\/([A-Z][A-Z0-9]+-\d+-[a-z0-9-]+)--([a-z0-9-]+)$/;
 const PARENT_RE = /^feature\/([A-Z][A-Z0-9]+-\d+-[a-z0-9-]+)$/;
 
@@ -55,7 +60,7 @@ function infraReview(cwd, base) {
   const isInfra = existsSync(join(cwd, 'infra', 'tofu')) || Boolean((git(['ls-tree', base, 'infra/tofu'], { cwd, allowFail: true }) ?? '').trim());
   if (!isInfra) return null;
   // Sin detección de renombres: mover un archivo fuera de .github también cuenta.
-  const files = (git(['diff', '--name-only', '--no-renames', '--merge-base', base, 'HEAD'], { cwd, allowFail: true }) ?? '').split('\n').filter(Boolean);
+  const files = (git(['diff', '--name-only', '--no-renames', '--merge-base', base, 'HEAD'], { cwd, allowFail: true }) ?? '').split('\n').filter((f) => f && !isEvidence(f));
   const from = (git(['merge-base', base, 'HEAD'], { cwd, allowFail: true }) ?? '').trim() || base;
   return infraRisks(files, (path, side) => git(['show', `${side === 'base' ? from : 'HEAD'}:${path}`], { cwd, allowFail: true }));
 }
@@ -133,6 +138,18 @@ export async function evaluate(o, ctx) {
   if (o.checks === 'red') add('checks', false, 'Hay checks fallidos.');
   else if (o.checks === 'pending') add('checks', false, 'Faltan checks por terminar.', 'wait');
   else add('checks', true, 'Checks en verde.');
+  if (o.title !== undefined && !TITLE_RE.test(o.title)) add('titulo', false, 'El título del PR no es un Conventional Commit (p. ej. «feat(api): …»).');
+
+  // Sin CI en los PR hijos, la prueba es la evidencia local; en el padre, la CI tiene que haber corrido de verdad
+  // (un PR sin ningún check se vería «en verde»).
+  let attested = [];
+  let unverified = false;
+  if (pr.kind === 'child') {
+    const e = readEvidence(ctx.cwd, o['head-ref']);
+    const fresh = e && e.hash === codeHash(ctx.cwd);
+    if (fresh) attested = e.testcases; else unverified = true;
+    add('evidencia', Boolean(fresh), fresh ? `Verificación local del ${e.at}.` : e ? 'El código cambió después de la verificación local: repite `harness evidence run`.' : 'Falta la verificación local (`harness evidence run`).');
+  } else if (!o['ci-ran']) add('ci', false, 'La CI no ha corrido en este PR.', 'wait');
 
   const hubDir = o.hub ? resolve(ctx.cwd, o.hub) : ctx.cwd;
   const inHub = !o.hub;
@@ -147,7 +164,7 @@ export async function evaluate(o, ctx) {
   const proposal = readFileSync(join(changeDir, 'proposal.md'), 'utf8');
   const base = resolveBase({ cwd: ctx.cwd, base: `origin/${o['base-ref']}`, env: ctx.env });
   // Solo lo commiteado: lo que el workflow deje sin trackear (reportes, checkouts auxiliares) no es parte del PR.
-  const files = (git(['diff', '--name-only', '--merge-base', base, 'HEAD'], { cwd: ctx.cwd, allowFail: true }) ?? '').split('\n').filter(Boolean);
+  const files = (git(['diff', '--name-only', '--merge-base', base, 'HEAD'], { cwd: ctx.cwd, allowFail: true }) ?? '').split('\n').filter((f) => f && !isEvidence(f));
 
   const risks = infraReview(ctx.cwd, base);
   if (risks) add('infra', risks.length === 0, risks.length ? `Lo revisa una persona (workflows, proveedores o algo que corre en el plan): ${risks.slice(0, 8).join(', ')}.` : 'Solo cambios que plan-gate puede juzgar.', 'human');
@@ -183,9 +200,11 @@ export async function evaluate(o, ctx) {
     const reports = o.reports?.length ? findReports(ctx.cwd, o.reports) : [];
     if (repo.role === 'schema') add('escenarios', true, 'Repo de esquema: la evidencia es db-proof (checks en verde); los escenarios los prueban los repos de código.');
     else if (!required.length) add('escenarios', false, 'El plan de hijos no lista los escenarios de este PR.', 'human');
-    else if (!reports.length) add('escenarios', false, 'Sin reportes JUnit: no se pudo comprobar que los escenarios tengan test.', 'human');
+    // Sin evidencia vigente ya está bloqueado y se corrige solo: no lo conviertas en «requiere una persona».
+    else if (!reports.length && unverified) add('escenarios', false, 'Sin casos que comprobar hasta que haya evidencia vigente.');
+    else if (!reports.length && !attested.length) add('escenarios', false, 'Sin reportes JUnit: no se pudo comprobar que los escenarios tengan test.', 'human');
     else {
-      const cases = reports.flatMap((f) => { try { return parseJUnit(readFileSync(f, 'utf8')); } catch { return []; } });
+      const cases = [...attested, ...reports.flatMap((f) => { try { return parseJUnit(readFileSync(f, 'utf8')); } catch { return []; } })];
       const cov = computeCoverage({ scenarios: required, testcases: cases });
       const bad = [...cov.missing, ...cov.failing];
       add('escenarios', bad.length === 0, bad.length ? `Sin test en verde: ${bad.join(', ')}.` : `${required.length} escenario(s) con test en verde.`);
@@ -200,7 +219,7 @@ export async function run(argv, ctx) {
   try {
     const o = parseCli(argv, {
       'head-ref': { type: 'string' }, 'base-ref': { type: 'string' }, checks: { type: 'string' }, draft: { type: 'boolean' },
-      'changes-requested': { type: 'boolean' }, labels: { type: 'string' }, hub: { type: 'string' }, reports: { type: 'string', multiple: true }, 'max-tier': { type: 'string' }, json: { type: 'boolean' },
+      'changes-requested': { type: 'boolean' }, labels: { type: 'string' }, 'ci-ran': { type: 'boolean' }, title: { type: 'string' }, hub: { type: 'string' }, reports: { type: 'string', multiple: true }, 'max-tier': { type: 'string' }, json: { type: 'boolean' },
     });
     if (o.help) { ctx.stdout.write(HELP); return 0; }
     if (!o['head-ref'] || !o['base-ref']) throw new UsageError('Faltan --head-ref y --base-ref.');

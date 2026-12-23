@@ -19,7 +19,7 @@ La CI es el gate; el agente nunca lo es. Toda la lógica vive en el Taskfile y e
 
 ## Reglas
 1. **Lógica en el Taskfile:** cada job llama a `task lint|test|verify|e2e|build` (más `task sbom`, `task db:plan`, `task deploy`). Nada de lógica de negocio en el YAML; `task verify` en local reproduce el PR.
-2. **CI en cada push y en cada PR** (`ci.yml` con `push: branches: ['**']` y `pull_request`). Gate de tier con `harness triage --label`: bajo → lint, unit, build, gitleaks, Semgrep, Trivy/OSV; medio → + contrato/E2E/DB-proof según cambie; alto → + `threat.md` y revisión de CODEOWNERS.
+2. **CI una vez por cambio** (`ci.yml` solo con `pull_request: branches: [develop, main]`; los minutos de Actions son limitados). Los PR hijo → padre se verifican en local con `harness evidence run`. Gate de tier con `harness triage --label`: bajo → lint, unit, build, gitleaks, Semgrep, Trivy/OSV; medio → + contrato/E2E/DB-proof según cambie; alto → + `threat.md` y revisión de CODEOWNERS.
 3. **Sin required checks (Free, §28 U3):** el PR lleva un checklist y la persona verifica que todo esté en verde antes de mergear. Nada de `continue-on-error`, `|| true` ni `if: always()` para ocultar fallas. Gate: actionlint + zizmor + `pipeline-security-reviewer`.
 4. **Acciones fijadas por SHA completo** con comentario de versión (`uses: org/action@<sha40> # vX.Y.Z`); imágenes por digest. Renovate las actualiza (`supply-chain`).
 5. **Permisos mínimos:** `permissions: {}` a nivel workflow y por job solo lo necesario (`contents: read`; `id-token: write` solo en jobs que asumen rol; `pull-requests`/`issues: write` solo donde se comenta o abre algo).

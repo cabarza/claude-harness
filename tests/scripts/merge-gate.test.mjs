@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { run, classifyPr, planRows, inScope, scopeFor, expandScenarios, ticketKey, repoInfo, rowIsOfRepo } from '../../plugins/core/scripts/merge-gate.mjs';
 import { run as intent } from '../../plugins/core/scripts/intent.mjs';
+import { codeHash, evidencePath } from '../../plugins/core/lib/evidence.mjs';
 import { tmpRepo } from '../helpers/tmp-repo.mjs';
 import { fakeCtx } from '../helpers/fake-ctx.mjs';
 
@@ -74,7 +75,18 @@ function codeRepo(changes) {
   return r;
 }
 
-const gate = async (repo, hubDir, extra = [], { checks = 'green', head = `feature/${ID}--api`, base = `feature/${ID}` } = {}) => {
+/** Commitea la evidencia local del código de HEAD, como `harness evidence run`. */
+function attest(repo, head, testcases = []) {
+  const p = evidencePath(head);
+  repo.write(p, JSON.stringify({ version: 1, hash: codeHash(repo.dir), at: '2026-01-01T00:00:00Z', testcases }));
+  repo.run('add', p);
+  if (repo.run('status', '--porcelain', '--', p).trim()) repo.run('commit', '-q', '-m', 'chore: evidencia');
+}
+
+// Por defecto, lo que hace el agente antes de un PR: en un hijo, evidencia; en un padre, la CI corrió.
+const gate = async (repo, hubDir, extra = [], { checks = 'green', head = `feature/${ID}--api`, base = `feature/${ID}`, evidence = true, ci = true } = {}) => {
+  if (head.includes('--') && evidence) attest(repo, head);
+  if (!head.includes('--') && ci) extra = [...extra, '--ci-ran'];
   const f = fakeCtx(repo.dir, {});
   const argv = ['--head-ref', head, '--base-ref', base, '--checks', checks, '--json', ...(hubDir ? ['--hub', hubDir] : []), ...extra];
   const code = await run(argv, f.ctx);
@@ -264,6 +276,61 @@ describe('merge-gate: repo de código', () => {
   });
 });
 
+describe('merge-gate: evidencia local, CI y título', () => {
+  const CODE = { 'src/carrito/cart.ts': 'a\n' };
+  const ok = [{ name: 'SC-TND-7-1 agrega', classname: 'c', status: 'passed' }, { name: 'SC-TND-7-2 valida', classname: 'c', status: 'passed' }];
+  const item = (r, id) => r.items.find((i) => i.id === id);
+  test('hijo sin evidencia → blocked', async () => {
+    const h = await hub(); const r = codeRepo(CODE); junit(r.dir, [['SC-TND-7-1', 'passed'], ['SC-TND-7-2', 'passed']]);
+    const res = await gate(r, h, ['--reports', 'reports'], { evidence: false });
+    assert.equal(res.decision, 'blocked'); assert.deepEqual(failed(res), ['evidencia']);
+    r.cleanup();
+  });
+  test('evidencia vencida (código posterior) → blocked', async () => {
+    const h = await hub(); const r = codeRepo(CODE);
+    attest(r, `feature/${ID}--api`, ok);
+    r.write('src/carrito/cart.ts', 'b\n'); r.commit('fix: otro');
+    const res = await gate(r, h, [], { evidence: false });
+    assert.equal(res.decision, 'blocked'); assert.match(item(res, 'evidencia').detail, /cambió/);
+    r.cleanup();
+  });
+  test('sus casos cubren los escenarios sin JUnit de CI → merge', async () => {
+    const h = await hub(); const r = codeRepo(CODE);
+    attest(r, `feature/${ID}--api`, ok);
+    const res = await gate(r, h, [], { evidence: false });
+    assert.equal(res.decision, 'merge', JSON.stringify(res.items ?? res.err));
+    r.cleanup();
+  });
+  test('padre sin CI que haya corrido → wait, aunque no haya checks rojos', async () => {
+    const h = await hub(); const r = codeRepo(CODE); junit(r.dir, [['SC-TND-7-1', 'passed'], ['SC-TND-7-2', 'passed']]);
+    const res = await gate(r, h, ['--reports', 'reports'], { head: `feature/${ID}`, base: 'develop', ci: false });
+    assert.equal(res.decision, 'wait'); assert.deepEqual(failed(res), ['ci']);
+    r.cleanup();
+  });
+  test('título no convencional → blocked; convencional pasa', async () => {
+    const h = await hub(); const r = codeRepo(CODE); attest(r, `feature/${ID}--api`, ok);
+    const bad = await gate(r, h, ['--title', 'arreglos varios'], { evidence: false });
+    assert.equal(bad.decision, 'blocked'); assert.deepEqual(failed(bad), ['titulo']);
+    assert.equal((await gate(r, h, ['--title', 'feat(api)!: carrito'], { evidence: false })).decision, 'merge');
+    r.cleanup();
+  });
+  test('otro archivo dentro de .harness/evidence sí cuenta para el alcance', async () => {
+    const h = await hub(); const r = codeRepo({ ...CODE, '.harness/evidence/sub/truco.js': 'x\n' });
+    const res = await gate(r, h);
+    assert.ok(failed(res).includes('alcance'), JSON.stringify(res.items));
+    r.cleanup();
+  });
+  test('la evidencia no es un archivo fuera del alcance en un repo de infra', async () => {
+    const r = tmpRepo({ files: { 'infra/tofu/main.tf': 'locals {\n  a = 1\n}\n' } });
+    r.run('update-ref', `refs/remotes/origin/feature/${ID}`, 'HEAD');
+    r.run('switch', '-q', '-c', `feature/${ID}--api`);
+    r.write('infra/tofu/main.tf', 'locals {\n  a = 2\n}\n'); r.commit('feat: infra');
+    const res = await gate(r, await hub({ rutas: '`infra/`' }), []);
+    assert.ok(!failed(res).includes('alcance') && !failed(res).includes('infra'), JSON.stringify(res.items));
+    r.cleanup();
+  });
+});
+
 describe('merge-gate: repo de specs', () => {
   test('PR padre → develop que solo toca el change → merge', async () => {
     const h = await hub();
@@ -278,13 +345,13 @@ describe('merge-gate: repo de specs', () => {
     r.write(`openspec/changes/${ID}/approval.json`, approved);
     r.commit('chore(spec): aprueba el intent');
     const f = fakeCtx(r.dir, {});
-    const code = await run(['--head-ref', `feature/${ID}`, '--base-ref', 'develop', '--checks', 'green', '--json'], f.ctx);
+    const code = await run(['--head-ref', `feature/${ID}`, '--base-ref', 'develop', '--checks', 'green', '--ci-ran', '--json'], f.ctx);
     const res = JSON.parse(f.stdout);
     assert.equal(res.decision, 'merge', JSON.stringify(res.items ?? res.err));
     assert.equal(code, 0);
     r.write('docs/otro.md', 'fuera'); r.commit('docs: otro');
     const f2 = fakeCtx(r.dir, {});
-    await run(['--head-ref', `feature/${ID}`, '--base-ref', 'develop', '--checks', 'green', '--json'], f2.ctx);
+    await run(['--head-ref', `feature/${ID}`, '--base-ref', 'develop', '--checks', 'green', '--ci-ran', '--json'], f2.ctx);
     assert.equal(JSON.parse(f2.stdout).decision, 'human');
     r.cleanup();
   });

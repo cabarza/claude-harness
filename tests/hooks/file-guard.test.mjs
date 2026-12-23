@@ -35,6 +35,10 @@ describe('secretos (§10, §11)', () => {
 describe('archivos protegidos (§16, §18, §22)', () => {
   test('deny Edit CHANGELOG.md existente', () => assert.equal(ev('Edit', { file_path: p('CHANGELOG.md'), old_string: '# Changelog', new_string: '# Changelog\n## 1.3.0' }), 'deny'));
   test('deny Edit deploy/envs/prod.lock', () => assert.equal(ev('Edit', { file_path: p('deploy/envs/prod.lock'), old_string: 'aaa', new_string: 'bbb' }), 'deny'));
+  test('deny Write y Edit en .harness/evidence', () => {
+    assert.equal(ev('Write', { file_path: p('.harness/evidence/x.json'), content: '{}' }), 'deny');
+    assert.equal(ev('Edit', { file_path: p('.harness/evidence/x.json'), old_string: 'a', new_string: 'b' }), 'deny');
+  });
   test('deny Write .harness/locked-tests', () => assert.equal(ev('Write', { file_path: p('.harness/locked-tests'), content: '' }), 'deny'));
   test('deny cambiar version en package.json', () => assert.equal(ev('Edit', { file_path: p('package.json'), old_string: '"version": "1.2.0"', new_string: '"version": "1.3.0"' }), 'deny'));
   test('allow otros cambios en package.json', () => assert.equal(ev('Edit', { file_path: p('package.json'), old_string: '"name": "web"', new_string: '"name": "web-app"' }), null));

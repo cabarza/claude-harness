@@ -9,11 +9,18 @@
 #   - Secret MERGE_APP_PRIVATE_KEY y variables MERGE_APP_CLIENT_ID, HUB_REPO (owner/nombre del repo de specs;
 #     vacía si este repo es el hub) y MERGE_BOT_ENABLED=true (interruptor: ponla en false para apagar el bot).
 # GitHub ejecuta este workflow desde la rama por defecto del repo.
+#
+# Los PR hijo → padre no tienen CI: el bot se dispara con pull_request_target y exige la evidencia commiteada por
+# `harness evidence run`. Aquí nunca se ejecuta nada del PR (sin instalar dependencias ni correr sus tareas): solo se lee.
+# Para comentar en Jira al mergear usa los secretos JIRA_BASE_URL, JIRA_EMAIL y JIRA_API_TOKEN, si existen.
 name: merge-bot
 on:
   workflow_run:
     workflows: [ci]
     types: [completed]
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review, edited, labeled, unlabeled]
+    branches: ['feature/**']
   workflow_dispatch:
     inputs:
       pr:
@@ -22,12 +29,12 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: merge-bot-${{ github.event.workflow_run.head_branch || inputs.pr }}
+  group: merge-bot-${{ github.event.pull_request.head.ref || github.event.workflow_run.head_branch || inputs.pr }}
   cancel-in-progress: true
 jobs:
   # Sin esto, con MERGE_BOT_ENABLED distinto de true el job principal se salta sin decir nada.
   apagado:
-    if: vars.MERGE_BOT_ENABLED != 'true' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'pull_request')
+    if: vars.MERGE_BOT_ENABLED != 'true' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'pull_request' || (github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -43,7 +50,7 @@ jobs:
           # Una corrida manual pide una evaluación explícita: que falle en vez de aparentar éxito.
           if [ "$EVENT" = "workflow_dispatch" ]; then echo "::error::$msg"; exit 1; fi
   evaluate:
-    if: vars.MERGE_BOT_ENABLED == 'true' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'pull_request')
+    if: vars.MERGE_BOT_ENABLED == 'true' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'pull_request' || (github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # gh corre también antes del checkout: sin esto no sabe en qué repo está.
@@ -79,14 +86,14 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           INPUT_PR: ${{ inputs.pr }}
-          RUN_PR: ${{ github.event.workflow_run.pull_requests[0].number }}
-          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_PR: ${{ github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number }}
+          RUN_SHA: ${{ github.event.pull_request.head.sha || github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
           n="${INPUT_PR:-$RUN_PR}"
           skip() { echo "::notice::$1"; echo "- $1" >> "$GITHUB_STEP_SUMMARY"; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0; }
-          if [ -z "$n" ]; then skip "La corrida de CI no pertenece a un PR de este repo: el bot no tiene nada que evaluar."; fi
-          gh pr view "$n" --json number,state,headRefName,baseRefName,headRefOid,isDraft,reviewDecision,labels,statusCheckRollup > pr.json
+          if [ -z "$n" ]; then skip "La corrida no pertenece a un PR de este repo: el bot no tiene nada que evaluar."; fi
+          gh pr view "$n" --json number,state,headRefName,baseRefName,headRefOid,isDraft,reviewDecision,labels,statusCheckRollup,title > pr.json
           if [ "$(jq -r .state pr.json)" != "OPEN" ]; then skip "El PR #$n ya no está abierto."; fi
           # Si llegaron commits después de la corrida de CI, esa corrida ya no es la del PR: se evaluará la nueva.
           if [ -n "$RUN_SHA" ] && [ "$RUN_SHA" != "$(jq -r .headRefOid pr.json)" ]; then skip "Llegaron commits después de esta corrida de CI: se evaluará la corrida nueva."; fi
@@ -97,6 +104,7 @@ jobs:
             elif .status != "COMPLETED" then "pending"
             elif (.conclusion | IN("SUCCESS","SKIPPED","NEUTRAL")) then "ok" else "red" end]
             | if any(. == "red") then "red" elif any(. == "pending") then "pending" else "green" end' pr.json)
+          ci_ran=$(jq -r '[.statusCheckRollup[] | select(.workflowName == "ci" and .conclusion == "SUCCESS")] | length > 0' pr.json)
           parent="${head%%--*}"
           {
             echo "skip=false"
@@ -104,6 +112,8 @@ jobs:
             echo "sha=$(jq -r .headRefOid pr.json)"
             echo "head=$head"; echo "base=$base"; echo "parent=$parent"
             echo "checks=$checks"
+            echo "ci_ran=$ci_ran"
+            echo "title=$(jq -r '.title | gsub("[\r\n]"; " ")' pr.json)"
             echo "draft=$(jq -r .isDraft pr.json)"
             echo "changes=$([ "$(jq -r .reviewDecision pr.json)" = "CHANGES_REQUESTED" ] && echo true || echo false)"
             echo "labels=$(jq -r '[.labels[].name] | join(",")' pr.json)"
@@ -114,6 +124,9 @@ jobs:
           ref: ${{ steps.pr.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
+      # Por si el PR trae algo con esos nombres: los checkouts que siguen deben partir vacíos.
+      - if: steps.pr.outputs.skip != 'true'
+        run: rm -rf .harness-cli .hub
       - name: Repo de specs (el intent vive ahí)
         if: steps.pr.outputs.skip != 'true' && vars.HUB_REPO != '' && vars.HUB_REPO != github.repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -137,6 +150,7 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
+          package-manager-cache: false
       - name: Reportes JUnit de la CI
         if: steps.pr.outputs.skip != 'true'
         env:
@@ -159,8 +173,11 @@ jobs:
           LABELS: ${{ steps.pr.outputs.labels }}
           HUB_REPO: ${{ vars.HUB_REPO }}
           MAX_TIER: ${{ vars.MERGE_BOT_MAX_TIER }}
+          CI_RAN: ${{ steps.pr.outputs.ci_ran }}
+          TITLE: ${{ steps.pr.outputs.title }}
         run: |
-          args=(--head-ref "$HEAD" --base-ref "$BASE" --checks "$CHECKS" --labels "$LABELS" --reports "$RUNNER_TEMP/junit" --json)
+          args=(--head-ref "$HEAD" --base-ref "$BASE" --checks "$CHECKS" --labels "$LABELS" --reports "$RUNNER_TEMP/junit" --title "$TITLE" --json)
+          [ "$CI_RAN" = "true" ] && args+=(--ci-ran)
           [ -n "$MAX_TIER" ] && args+=(--max-tier "$MAX_TIER")
           [ "$DRAFT" = "true" ] && args+=(--draft)
           [ "$CHANGES" = "true" ] && args+=(--changes-requested)
@@ -197,3 +214,29 @@ jobs:
           # Merge commit y sin squash (§16): release-please lee los commits. Solo se borra la rama hija.
           del=(); [[ "$HEAD" == *--* ]] && del=(--delete-branch)
           gh pr merge "$N" --merge --match-head-commit "$SHA" "${del[@]}"
+      - name: Comentar en Jira
+        if: steps.pr.outputs.skip != 'true' && steps.gate.outputs.code == '0'
+        continue-on-error: true
+        env:
+          JIRA_BASE_URL: ${{ secrets.JIRA_BASE_URL }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          HEAD: ${{ steps.pr.outputs.head }}
+          BASE: ${{ steps.pr.outputs.base }}
+          TITLE: ${{ steps.pr.outputs.title }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          N: ${{ steps.pr.outputs.number }}
+        run: |
+          if [ -z "$JIRA_API_TOKEN" ]; then exit 0; fi
+          # El PR de archivo mueve el ticket: lo atiende tracker-sync.
+          case "$TITLE" in "docs(spec): archiva "*) exit 0;; esac
+          body_text="${PR_BODY-$(gh pr view "$N" --json body --jq .body)}"
+          url="${PR_URL-$(gh pr view "$N" --json url --jq .url)}"
+          prefix=$(printf '%s' "$HEAD" | sed -nE 's#^feature/([A-Z][A-Z0-9]+)-[0-9]+.*#\1#p')
+          if [ -z "$prefix" ]; then exit 0; fi
+          for key in $(printf '%s\n%s\n%s' "$HEAD" "$TITLE" "$body_text" | grep -oE "\b$prefix-[0-9]+\b" | sort -u); do
+            payload=$(jq -n --arg t "PR mergeado en $BASE: $url" '{body:{type:"doc",version:1,content:[{type:"paragraph",content:[{type:"text",text:$t}]}]}}')
+            curl -fsS -u "$JIRA_EMAIL:$JIRA_API_TOKEN" -H 'Content-Type: application/json' \
+              -X POST "$JIRA_BASE_URL/rest/api/3/issue/$key/comment" -d "$payload" > /dev/null
+            echo "Comentado $key"
+          done

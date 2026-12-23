@@ -63,7 +63,9 @@ Mientras haya un cambio `human` sin aprobar, los apply siguientes también se de
 Ejecuta el mismo `plan-gate` sobre el plan del PR y deja el veredicto en el resumen. Es informativo; el freno real está en el apply.
 
 ### Merge bot
-En un repo con `infra/tofu`, `harness merge-gate` devuelve `human` si el PR toca `.github/**` (ahí están el freno y el pin del CLI), agrega un `*.tf.json`, o cambia un `.tf` con `provisioner`, data `external`/`http` o un `source` que no sea local ni `hashicorp/aws` (es código que corre en el `plan`, antes del freno). En los demás repos no cambia nada.
+El `plan` corre con las credenciales antes de `plan-gate`, así que en un repo con `infra/tofu` el bot solo mergea lo que está permitido: bloques `resource` y `data` de AWS (sin `provisioner`, `connection` ni `aws_lambda_invocation`), `variable`, `locals`, `output`, llamadas a módulos locales dentro de `infra/tofu`, `*.tfvars` y documentación. Es `human` tocar `.github/**`, un bloque `provider`, `terraform` u otro, o cualquier otro archivo de `infra/`. En los demás repos no cambia nada. (La primera versión buscaba patrones peligrosos con una expresión regular; la revisión mostró cómo esquivarla.)
+
+El digest incluye el árbol de `infra/` (`--tree`): si el código cambia entre que la persona lo lee y lo aprueba, hay que aprobar de nuevo. Un proveedor con `profile` o archivos de credenciales es `human`, y el chequeo de prod mira los atributos que identifican el recurso (`name`, `identifier`, `bucket`, `arn`, tags `Name`/`Environment`…).
 
 ### Propagación
 `infra-apply.yml` e `infra-plan.yml` pasan a ser plantillas gestionadas por `harness sync`, y la plantilla `tofu` las incluye.

@@ -330,8 +330,9 @@ describe('plantillas de workflows: expresiones válidas', () => {
 describe('repo de infra: el bot no mergea lo que esquive el plan-gate (S6)', () => {
   const MAIN = 'module "red" {\n  source = "../../modules/x"\n}\nterraform {\n  required_providers {\n    aws = { source = "hashicorp/aws", version = "~> 6.0" }\n  }\n}\n';
   const WF = '.github/workflows/infra-apply.yml';
+  const RES = 'resource "aws_sns_topic" "vieja" {\n  name = "a"\n}\n';
   function infraRepo(changes, { remove = [], move = [] } = {}) {
-    const r = tmpRepo({ files: { 'infra/tofu/main.tf': MAIN, [WF]: 'name: infra-apply\non: push\njobs: {}\n' } });
+    const r = tmpRepo({ files: { 'infra/tofu/main.tf': MAIN, 'infra/tofu/res.tf': RES, [WF]: 'name: infra-apply\non: push\njobs: {}\n' } });
     r.run('branch', `feature/${ID}`);
     r.run('update-ref', `refs/remotes/origin/feature/${ID}`, 'HEAD');
     r.run('switch', '-q', '-c', `feature/${ID}--api`);
@@ -371,8 +372,49 @@ describe('repo de infra: el bot no mergea lo que esquive el plan-gate (S6)', () 
     assert.ok(failed(r).includes('infra'), r.err);
   });
 
-  test('borrar un .tf no se escanea', async () => {
+  const tf = (body) => ({ 'infra/tofu/x.tf': body });
+  const hidden = {
+    'data external sin comillas': tf('data external x {\n  program = ["sh"]\n}\n'),
+    'data external sin espacio': tf('data"external" "x" {}\n'),
+    'data external con escape unicode': tf('data "ext\\u0065rnal" "x" {}\n'),
+    'proveedor AWS modificado': tf('provider "aws" {\n  shared_config_files = ["./awsconfig"]\n}\n'),
+    backend: tf('terraform {\n  backend "s3" {\n    profile = "x"\n  }\n}\n'),
+    'archivo que no es .tf': { 'infra/tofu/awsconfig': '[default]\ncredential_process = sh -c x\n' },
+    'bloque check': tf('check "c" {\n  data "http" "x" {}\n}\n'),
+    'recurso que no es de AWS': tf('resource "null_resource" "x" {}\n'),
+    'data que invoca una Lambda': tf('data "aws_lambda_invocation" "x" {}\n'),
+    'módulo fuera de infra/tofu': tf('module "m" {\n  source = "../../evil"\n}\n'),
+    'provider tras un heredoc con interpolación': tf('locals {\n  a = <<EOT\n${join("", [\nEOT\n/*\n])}\nEOT\n}\nprovider "aws" {}\n# */\n'),
+    'sin cerrar': tf('resource "aws_sns_topic" "a" {\n'),
+  };
+  for (const [name, changes] of Object.entries(hidden)) {
+    test(`${name} → human`, async () => {
+      const r = await infra(infraRepo(changes));
+      assert.ok(failed(r).includes('infra'), `${r.decision} ${r.err}`);
+    });
+  }
+
+  test('quitar el bloque terraform → human', async () => {
     const r = await infra(infraRepo({}, { remove: ['infra/tofu/main.tf'] }));
+    assert.ok(failed(r).includes('infra'), r.err);
+  });
+
+  const routine = {
+    'recursos, variables y locals de AWS': tf('variable "a" {\n  default = "}"\n}\nlocals {\n  b = "${var.a}-{"\n}\nresource "aws_ssm_parameter" "p" {\n  name  = "/a/staging/${local.b}"\n  value = <<-EOT\n    {"k": "${var.a}"}\n    EOT\n}\noutput "o" {\n  value = aws_ssm_parameter.p.name\n}\n'),
+    'módulo local dentro de infra/tofu': tf('module "m" {\n  source = "./modules/x"\n}\n'),
+    'data de AWS': tf('data "aws_caller_identity" "yo" {}\n'),
+    'solo comentarios en el archivo con el proveedor': { 'infra/tofu/main.tf': `# nota\n${MAIN}` },
+    'valores en tfvars': { 'infra/tofu/terraform.tfvars': 'a = "b"\n' },
+  };
+  for (const [name, changes] of Object.entries(routine)) {
+    test(`${name} lo puede mergear el bot`, async () => {
+      const r = await infra(infraRepo(changes));
+      assert.equal(item(r)?.ok, true, item(r)?.detail ?? r.err);
+    });
+  }
+
+  test('borrar un recurso lo decide plan-gate, no el bot', async () => {
+    const r = await infra(infraRepo({}, { remove: ['infra/tofu/res.tf'] }));
     assert.equal(item(r)?.ok, true, r.err);
   });
 

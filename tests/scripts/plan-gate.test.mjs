@@ -77,6 +77,35 @@ describe('classifyPlan: espera a una persona', () => {
   });
 });
 
+describe('classifyPlan: hallazgos de la revisión', () => {
+  const human = {
+    'prod en alarm_name': create('aws_cloudwatch_metric_alarm', { ...alarm, alarm_name: 'acme-production-api' }),
+    'prod en identifier, solo tags': update('aws_db_instance', { identifier: 'x-prod', tags: {} }, { identifier: 'x-prod', tags: { a: '1' } }),
+    'prod en el tag Environment': update('aws_security_group', { ...sg, tags: { Environment: 'prod' } }, { ...sg, tags: { Environment: 'prod', a: '2' } }),
+  };
+  for (const [name, changes] of Object.entries(human)) test(name, () => assert.equal(verdict(changes), 'human'));
+
+  // En un plan real allow_overwrite sale «desconocido» aunque nadie lo escriba: manda la configuración.
+  for (const [type, key, after] of [['aws_ssm_parameter', 'overwrite', ssm], ['aws_route53_record', 'allow_overwrite', dns]]) {
+    const run_ = (expressions) => verdict(create(type, after, { unknown: { [key]: true } }), { configuration: config([res(type, { expressions })]) });
+    test(`${key} escrito como expresión → human`, () => assert.equal(run_({ [key]: { references: ['var.x'] } }), 'human'));
+    test(`${key} sin escribir → auto`, () => assert.equal(run_({}), 'auto'));
+    test(`${key} = false → auto`, () => assert.equal(run_({ [key]: { constant_value: false } }), 'auto'));
+    test(`${key} desconocido sin configuración → human`, () => assert.equal(verdict(create(type, after, { unknown: { [key]: true } })), 'human'));
+  }
+
+  test('un valor SSM «production» no convierte el parámetro en prod', () => {
+    assert.equal(verdict(create('aws_ssm_parameter', { ...ssm, value: 'production' })), 'auto');
+  });
+
+  for (const key of ['profile', 'shared_config_files', 'shared_credentials_files']) {
+    test(`proveedor con ${key} → human`, () => {
+      const c = config([], { provider_config: { aws: { full_name: AWS, expressions: { [key]: { constant_value: 'x' } } } } });
+      assert.equal(verdict(create('aws_ssm_parameter', ssm), { configuration: c }), 'human');
+    });
+  }
+});
+
 describe('classifyPlan: motivos globales', () => {
   const ok = create('aws_ssm_parameter', ssm);
   const nested = (resources) => ({ module_calls: { app: { module: { module_calls: { inner: { module: { resources } } } } } } });
@@ -138,6 +167,15 @@ describe('digest', () => {
 
   test('cambia con el comando de un provisioner', () => {
     assert.notEqual(digest(plan(two, prov('echo a'))), digest(plan(two, prov('echo b'))));
+  });
+});
+
+describe('digest atado al código', () => {
+  test('--tree cambia el digest: otro código de infra no reutiliza la aprobación', async () => {
+    const p = plan(create('aws_iam_role', { name: 'r' }));
+    const a = JSON.parse((await gate(p, ['--tree', 'aaa', '--json'])).stdout).digest;
+    assert.equal((await gate(p, ['--tree', 'aaa', '--approve', a])).code, 0);
+    assert.equal((await gate(p, ['--tree', 'bbb', '--approve', a])).code, 4);
   });
 });
 

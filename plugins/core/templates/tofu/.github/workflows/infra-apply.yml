@@ -60,7 +60,7 @@ jobs:
             echo "el plan destruye o reemplaza $deletes recurso(s); define INFRA_ALLOW_DESTROY=true para permitirlo" >&2
             exit 1
           fi
-      # El CLI se descarga después del plan, para que nada que corra durante el plan pueda tocarlo.
+      # Lo que corra durante el plan tiene las credenciales: por eso merge-gate no deja que el bot mergee nada que lo permita.
       - name: CLI harness (fijado al tag del plugin, §29 P7)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -80,7 +80,8 @@ jobs:
           set -uo pipefail
           tofu -chdir=infra/tofu/providers/aws show -json tfplan > "$RUNNER_TEMP/plan.json"
           code=0
-          harness plan-gate "$RUNNER_TEMP/plan.json" --approve "${APROBAR:-}" | tee "$RUNNER_TEMP/gate.md" || code=$?
+          tree="$(git rev-parse HEAD:infra)"
+          harness plan-gate "$RUNNER_TEMP/plan.json" --tree "$tree" --approve "${APROBAR:-}" | tee "$RUNNER_TEMP/gate.md" || code=$?
           cat "$RUNNER_TEMP/gate.md" >> "$GITHUB_STEP_SUMMARY"
           if [ "$code" = "4" ]; then
             digest="$(sed -n 's/^digest: //p' "$RUNNER_TEMP/gate.md")"

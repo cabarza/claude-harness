@@ -6,6 +6,15 @@ export class PlanError extends Error {}
 const PROVIDER = /\/hashicorp\/aws$/;
 const PROD = /(^|[^a-z])prod(uction)?([^a-z]|$)/i;
 const TAGS = new Set(['tags', 'tags_all']);
+// Atributos que identifican un recurso, además de `name`: alarm_name, identifier, bucket, function_name…
+const ID_KEY = /name|identifier|bucket|arn|^id$/;
+const ID_TAGS = ['Name', 'Environment', 'Env', 'name', 'environment', 'env'];
+// Con estos el proveedor puede ejecutar un programa (credential_process) o cambiar de cuenta.
+const PROVIDER_CREDENTIALS = ['profile', 'shared_config_files', 'shared_credentials_files'];
+const identity = (state) => (state ? [
+  ...Object.entries(state).filter(([k]) => ID_KEY.test(k)).map(([, v]) => v),
+  ...ID_TAGS.flatMap((k) => [state.tags?.[k], state.tags_all?.[k]]),
+] : []).filter((v) => typeof v === 'string');
 const DNS_TYPES = new Set(['A', 'AAAA', 'CNAME']);
 
 const anyUnknown = (v) => v === true || (Boolean(v) && typeof v === 'object' && Object.values(v).some(anyUnknown));
@@ -18,13 +27,21 @@ export const canonical = (v) => (Array.isArray(v)
 
 const need = (change, keys) => keys.filter((k) => unknown(change, k)).map((k) => `«${k}» no se conoce hasta aplicar`);
 
+// Son opcionales y calculados: sin escribirlos pueden salir «desconocidos», así que manda lo que dice la configuración.
+const mayOverwrite = (change, conf, key) => {
+  if (change.after?.[key] === true) return true;
+  const written = conf?.expressions?.[key];
+  if (written) return written.constant_value !== false;
+  return !conf && unknown(change, key);
+};
+
 /** Tipos permitidos: cada regla devuelve los motivos que impiden aplicar solo (vacío = permitido). */
 const RULES = {
-  aws_ssm_parameter(change) {
+  aws_ssm_parameter(change, conf) {
     const { before, after } = change;
     const out = need(change, ['name', 'type']);
     if ([before, after].some((s) => s && !['String', 'StringList'].includes(s.type))) out.push('solo parámetros String o StringList');
-    if (after?.overwrite === true) out.push('overwrite pisa un parámetro que ya existe');
+    if (mayOverwrite(change, conf, 'overwrite')) out.push('overwrite pisa un parámetro que ya existe');
     return out;
   },
   aws_cloudwatch_log_group(change) {
@@ -46,11 +63,11 @@ const RULES = {
     if (!conf || conf.expressions?.policy || (policy !== null && policy !== change.before?.policy)) out.push('política de acceso del tópico');
     return out;
   },
-  aws_route53_record(change) {
+  aws_route53_record(change, conf) {
     const { before, after } = change;
     const out = need(change, ['name', 'type']);
     if ([before, after].some((s) => s && !DNS_TYPES.has(s.type))) out.push('solo registros A, AAAA o CNAME');
-    if (after?.allow_overwrite === true) out.push('allow_overwrite pisa un registro que ya existe');
+    if (mayOverwrite(change, conf, 'allow_overwrite')) out.push('allow_overwrite pisa un registro que ya existe');
     if (!String(after?.name ?? '').split('.').some((l) => l === 'staging' || l === 'dev')) out.push('el nombre no tiene la etiqueta staging o dev');
     return out;
   },
@@ -81,7 +98,7 @@ function reasonsFor(r, conf) {
   if (!['create', 'update'].includes(actions.join())) out.push(`la acción «${actions.join('+')}» no se aplica sola`);
   if (r.change.importing) out.push('importa un recurso existente');
   if (r.previous_address) out.push('cambia la dirección de un recurso');
-  if ([r.address, r.change.before?.name, r.change.after?.name].some((s) => PROD.test(String(s ?? '')))) out.push('es de prod');
+  if ([r.address, ...identity(r.change.before), ...identity(r.change.after)].some((s) => PROD.test(s))) out.push('es de prod');
   if (out.length || onlyTags(r.change)) return out;
   const rule = Object.hasOwn(RULES, r.type) ? RULES[r.type] : null;
   return rule ? rule(r.change, conf) : [`el tipo ${r.type} no está en la lista de lo permitido`];
@@ -93,6 +110,9 @@ function globalReasons(plan, resources) {
   for (const r of resources) {
     if (r.provisioners?.length) out.add(`provisioner en ${r.address}`);
     if (r.mode === 'data' && ['external', 'http'].includes(r.type)) out.add(`data source ${r.type} en ${r.address}`);
+  }
+  for (const p of Object.values(plan.configuration?.provider_config ?? {})) {
+    for (const key of PROVIDER_CREDENTIALS) if (p.expressions?.[key]) out.add(`el proveedor ${p.name ?? 'aws'} define ${key}`);
   }
   const providers = [
     ...Object.values(plan.configuration?.provider_config ?? {}).map((p) => p.full_name),

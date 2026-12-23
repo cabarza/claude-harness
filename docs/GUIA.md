@@ -354,9 +354,11 @@ La lista vive en el CLI del harness: el repo de infra no puede ampliarla.
 ```bash
 gh workflow run infra-apply.yml -R <owner>/<repo-infra> --ref develop -f aprobar=<digest>
 ```
-Vuelve a planificar y aplica solo si el digest es el mismo. Si además destruye algo, sigue haciendo falta `INFRA_ALLOW_DESTROY=true`. El agente no puede lanzar ese comando.
+Vuelve a planificar y aplica solo si el digest es el mismo (incluye el código de `infra/`: si cambió, hay que aprobar el nuevo). Si además destruye algo, sigue haciendo falta `INFRA_ALLOW_DESTROY=true`. El agente no puede lanzar ese comando.
 
 Mientras haya un cambio sin aprobar, las corridas siguientes también se detienen, porque su plan lo incluye.
+
+**Qué PRs de infra mergea el bot.** Recursos y data de AWS, variables, locals, outputs, llamadas a módulos locales, `*.tfvars` y documentación. Lo demás lo mergea una persona, porque puede ejecutar código durante el `plan`: workflows, proveedores, backend, scripts, plantillas y el lock file.
 
 **Puesta en marcha (en este orden).**
 1. Publica el tag del harness.

@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { resolveBase, git } from '../lib/git.mjs';
 import { parseCli, UsageError, writeJson, matchGlob } from './_util.mjs';
 import { planRows, expandScenarios, ticketKey } from '../lib/plan.mjs';
+import { infraRisks } from '../lib/infra-merge.mjs';
 
 export { planRows, expandScenarios, ticketKey };
 import { run as runIntent } from './intent.mjs';
@@ -31,8 +32,8 @@ Decide si un PR se puede mergear sin una persona. Salidas (exit):
   --max-tier <tier>         tier más alto que el bot puede mergear: bajo|medio|alto. Por defecto alto (el tier no bloquea:
                             el intent aprobado ya cubre el riesgo). Úsalo para restringir el bot, p. ej. --max-tier medio
   --json                    salida JSON
-En un repo con infra/tofu es human tocar .github/**, *.tf.json, o un .tf con provisioner, data external/http o un
-source que no sea local ni hashicorp/aws (S6).
+En un repo con infra/tofu el bot solo mergea recursos y data de AWS, variables, locals, outputs, llamadas a módulos
+locales, *.tfvars y documentación. .github/**, proveedores, backend y cualquier otro archivo de infra/ son human (S6).
 Un PR hacia main nunca es automatizable (§32 S7).
 `;
 
@@ -49,17 +50,14 @@ export function classifyPr(head, base) {
   return { kind: null };
 }
 
-// En un repo de infra estos cambios ejecutan código durante el plan o cambian el freno del apply (S6).
-const RUNS_CODE = /\bprovisioner\b|\bdata\s+"(external|http)"|\bsource\s*=\s*"(?!\.\.?\/|hashicorp\/aws")/;
-
 /** Archivos de un repo de infra que solo puede mergear una persona; null si no es un repo de infra. */
-function infraRisks(cwd, base) {
+function infraReview(cwd, base) {
   const isInfra = existsSync(join(cwd, 'infra', 'tofu')) || Boolean((git(['ls-tree', base, 'infra/tofu'], { cwd, allowFail: true }) ?? '').trim());
   if (!isInfra) return null;
   // Sin detección de renombres: mover un archivo fuera de .github también cuenta.
   const files = (git(['diff', '--name-only', '--no-renames', '--merge-base', base, 'HEAD'], { cwd, allowFail: true }) ?? '').split('\n').filter(Boolean);
-  return files.filter((f) => f.startsWith('.github/') || /\.(tf|tofu)\.json$/.test(f)
-    || (/\.(tf|tofu)$/.test(f) && RUNS_CODE.test(git(['show', `HEAD:${f}`], { cwd, allowFail: true }) ?? '')));
+  const from = (git(['merge-base', base, 'HEAD'], { cwd, allowFail: true }) ?? '').trim() || base;
+  return infraRisks(files, (path, side) => git(['show', `${side === 'base' ? from : 'HEAD'}:${path}`], { cwd, allowFail: true }));
 }
 
 const hasGlob = (s) => /[*?{]/.test(s);
@@ -151,8 +149,8 @@ export async function evaluate(o, ctx) {
   // Solo lo commiteado: lo que el workflow deje sin trackear (reportes, checkouts auxiliares) no es parte del PR.
   const files = (git(['diff', '--name-only', '--merge-base', base, 'HEAD'], { cwd: ctx.cwd, allowFail: true }) ?? '').split('\n').filter(Boolean);
 
-  const risks = infraRisks(ctx.cwd, base);
-  if (risks) add('infra', risks.length === 0, risks.length ? `Lo revisa una persona (workflows o código que corre en el plan): ${risks.slice(0, 8).join(', ')}.` : 'Sin cambios que esquiven el plan-gate.', 'human');
+  const risks = infraReview(ctx.cwd, base);
+  if (risks) add('infra', risks.length === 0, risks.length ? `Lo revisa una persona (workflows, proveedores o algo que corre en el plan): ${risks.slice(0, 8).join(', ')}.` : 'Solo cambios que plan-gate puede juzgar.', 'human');
 
   // Tier: el mayor entre el de la propuesta y el del diff (solo sube). Por defecto no bloquea (§32 S2): el intent
   // aprobado, el alcance, los checks y los escenarios ya cubren el riesgo. Con --max-tier se restringe el bot.

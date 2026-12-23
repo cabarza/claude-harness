@@ -30,14 +30,17 @@ function execute(body, code) {
   const dir = mkdtempSync(join(tmpdir(), 'harness-wf-')); dirs.push(dir);
   const fake = (name, content) => { writeFileSync(join(dir, name), `#!/bin/sh\n${content}\n`); chmodSync(join(dir, name), 0o755); };
   fake('tofu', 'echo "{}"');
-  fake('harness', `echo "digest: abc123"; exit ${code}`);
+  fake('git', 'echo tree999');
+  fake('harness', `echo "$@" >> ${join(dir, 'args.log')}; echo "digest: abc123"; exit ${code}`);
   const summary = join(dir, 'summary.md');
   writeFileSync(summary, '');
   const r = spawnSync('bash', ['-e', '-c', body], {
     cwd: dir, encoding: 'utf8',
     env: { PATH: `${dir}:${process.env.PATH}`, RUNNER_TEMP: dir, GITHUB_STEP_SUMMARY: summary, APROBAR: '', REPO: 'acme/infra' },
   });
-  return { status: r.status, summary: readFileSync(summary, 'utf8') };
+  let args = '';
+  try { args = readFileSync(join(dir, 'args.log'), 'utf8'); } catch { /* sin llamadas */ }
+  return { status: r.status, summary: readFileSync(summary, 'utf8'), args };
 }
 
 describe('infra-apply.yml', () => {
@@ -54,6 +57,10 @@ describe('infra-apply.yml', () => {
   test('el input llega al script solo como variable de entorno', () => {
     const uses = wf.split('\n').filter((l) => l.includes('${{ inputs.aprobar }}'));
     assert.deepEqual(uses.map((l) => l.trim()), ['APROBAR: ${{ inputs.aprobar }}']);
+  });
+
+  test('el digest queda atado al árbol de infra/', () => {
+    assert.match(execute(script(wf, 'Clasificar el plan'), 0).args, /plan-gate .*--tree tree999/);
   });
 
   test('el paso termina con el exit de plan-gate y explica cómo aprobar', () => {

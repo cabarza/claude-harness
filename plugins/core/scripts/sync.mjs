@@ -16,9 +16,9 @@ const here = dirname(fileURLToPath(import.meta.url));
 const PLUGIN = join(here, '..');
 const HELP = `Uso: harness sync [<repo>...] [--version X.Y.Z] [--base develop] [--check | --apply] [--owner <org>] [--skip-tag-check] [--json]
 
-Alinea los repos con la versión del harness: re-renderiza merge-bot.yml, intent-approval.yml, infra-apply.yml e
-infra-plan.yml desde las plantillas
-(si el repo ya los tiene) y sube el pin \`ref: vX.Y.Z\` del checkout de claude-harness en el resto de workflows.
+Alinea los repos con la versión del harness: re-renderiza merge-bot.yml, intent-approval.yml, infra-apply.yml,
+infra-plan.yml y guard-direct-push.yml desde las plantillas (si el repo ya los tiene); deja ci.yml solo en PR hacia
+develop o main, borra pr-title.yml, ajusta tracker-sync.yml y sube el pin \`ref: vX.Y.Z\` del checkout de claude-harness en el resto de workflows.
 Compara contra origin/<base>, no contra tu árbol de trabajo.
 
   <repo>...          directorios de los repos; sin ellos, los del proyecto activo (HARNESS_PROFILE)
@@ -37,21 +37,45 @@ const MANAGED = [
   { path: '.github/workflows/intent-approval.yml', tpl: 'docs/.github/workflows/intent-approval.yml' },
   { path: '.github/workflows/infra-apply.yml', tpl: 'tofu/.github/workflows/infra-apply.yml' },
   { path: '.github/workflows/infra-plan.yml', tpl: 'tofu/.github/workflows/infra-plan.yml' },
+  { path: '.github/workflows/guard-direct-push.yml', tpl: 'common/.github/workflows/guard-direct-push.yml' },
 ];
 const PIN_RE = /(repository:[^\n]*claude-harness\s*\n\s*ref:\s*)v\d+\.\d+\.\d+/g;
 
 export const pluginVersion = () => JSON.parse(readFileSync(join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version;
 const show = (ref, path, cwd) => git(['show', `${ref}:${path}`], { cwd, allowFail: true });
 
-/** Cambios necesarios en un repo (contra `ref`): [{ path, before, after }]. */
-export function plan({ cwd, ref, version }) {
+// Disparadores de ci.yml que escribía el harness: push a cualquier rama más pull_request sin filtro.
+const OLD_ON = /^on:\n  push:\n    branches-ignore: \[main\]\n  pull_request:\n((?:    (?:#.*|types: .*)\n)*)(?=\S)/m;
+const NEW_ON = /^on:\n  pull_request:\n(?:    #.*\n)*    branches: \[develop, main\]\n/m;
+const TRACKER_IF = '    if: github.event.pull_request.merged == true\n';
+const TRACKER_IF_NEW = `    if: >-
+      github.event.pull_request.merged == true && (github.event.pull_request.merged_by.type != 'Bot' || startsWith(github.event.pull_request.title, 'docs(spec): archiva '))
+`;
+
+/** Recorte de minutos en workflows que no se re-renderizan. Devuelve el nuevo contenido (null = borrar). */
+function trim(path, text, warnings) {
+  const name = basename(path);
+  if (name === 'ci.yml') {
+    if (OLD_ON.test(text)) return text.replace(OLD_ON, (_, rest) => `on:\n  pull_request:\n    branches: [develop, main]\n${rest}`);
+    if (!NEW_ON.test(text)) warnings.push(`${path}: disparadores propios, no se tocan; revísalos a mano (la CI debe correr solo en PR hacia develop o main)`);
+  }
+  if (name === 'pr-title.yml') {
+    if (text.includes('action-semantic-pull-request')) return null; // el título lo valida merge-gate
+    warnings.push(`${path}: no es el del harness, se conserva`);
+  }
+  if (name === 'tracker-sync.yml') return text.replace(TRACKER_IF, TRACKER_IF_NEW);
+  return text;
+}
+
+/** Cambios necesarios en un repo (contra `ref`): [{ path, before, after }]; after null = borrar. */
+export function plan({ cwd, ref, version, warnings = [] }) {
   const files = (git(['ls-tree', '-r', '--name-only', ref, '.github/workflows'], { cwd, allowFail: true }) ?? '').split('\n').filter((f) => /\.ya?ml$/.test(f));
   const changes = [];
   for (const path of files) {
     const before = show(ref, path, cwd);
     if (before === null) continue;
     const m = MANAGED.find((x) => x.path === path);
-    const after = m ? render(readFileSync(join(PLUGIN, 'templates', m.tpl), 'utf8'), { HARNESS_VERSION: version }) : before.replace(PIN_RE, `$1v${version}`);
+    const after = m ? render(readFileSync(join(PLUGIN, 'templates', m.tpl), 'utf8'), { HARNESS_VERSION: version }) : trim(path, before, warnings)?.replace(PIN_RE, `$1v${version}`) ?? null;
     if (after !== before) changes.push({ path, before, after });
   }
   return changes;
@@ -96,8 +120,9 @@ export async function run(argv, ctx) {
       git(['fetch', '-q', 'origin', base], { cwd: dir, allowFail: true });
       const ref = `origin/${base}`;
       if (git(['rev-parse', '--verify', '--quiet', ref], { cwd: dir, allowFail: true }) === null) { results.push({ repo: name, dir, status: 'error', detail: `no existe ${ref}` }); continue; }
-      const changes = plan({ cwd: dir, ref, version });
-      results.push({ repo: name, dir, status: changes.length ? 'drift' : 'ok', files: changes.map((c) => c.path), changes });
+      const warnings = [];
+      const changes = plan({ cwd: dir, ref, version, warnings });
+      results.push({ repo: name, dir, status: changes.length ? 'drift' : 'ok', files: changes.map((c) => c.path), changes, warnings });
     }
 
     if (o.apply) {
@@ -114,8 +139,8 @@ export async function run(argv, ctx) {
         let wt;
         try {
           wt = addWorktree(r.dir, { base: `origin/${base}`, branch });
-          r.warnings = wt.warnings;
-          for (const c of r.changes) { mkdirSync(dirname(join(wt.dir, c.path)), { recursive: true }); writeFileSync(join(wt.dir, c.path), c.after); git(['add', c.path], { cwd: wt.dir }); }
+          r.warnings.push(...(wt.warnings ?? []));
+          for (const c of r.changes) { if (c.after === null) { git(['rm', '-q', c.path], { cwd: wt.dir }); continue; } mkdirSync(dirname(join(wt.dir, c.path)), { recursive: true }); writeFileSync(join(wt.dir, c.path), c.after); git(['add', c.path], { cwd: wt.dir }); }
           git(['commit', '-q', '-m', `chore(ci): fija el CLI del harness a v${version}`], { cwd: wt.dir });
           git(['push', '-q', '-u', 'origin', branch], { cwd: wt.dir });
           const pr = gh(ctx, ['pr', 'create', ...(slug ? ['-R', `${slug.owner}/${slug.name}`] : []), '-B', base, '-H', branch, '-t', `chore(ci): fija el CLI del harness a v${version}`,

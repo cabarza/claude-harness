@@ -16,6 +16,9 @@ describe('minutos de Actions: la CI corre una vez por cambio', () => {
       assert.match(y, /\nconcurrency:\n  group: ci-\$\{\{ github\.ref \}\}\n  cancel-in-progress: true\n/);
     });
   }
+  test('infra-plan: tampoco corre en los PR hijos', () => {
+    assert.match(tpl('tofu/.github/workflows/infra-plan.yml'), /\n  pull_request:\n    branches: \[develop, main\]\n    paths:/);
+  });
   test('expo sin job de E2E en GitHub', () => assert.doesNotMatch(tpl('expo/.github/workflows/ci.yml'), /e2e|playwright/));
   test('el título lo valida merge-gate: no hay workflow pr-title', () => assert.ok(!existsSync(fileURLToPath(at('common/.github/workflows/pr-title.yml')))));
   test('tracker-sync salta si mergeó un bot, salvo el PR de archivo', () => {

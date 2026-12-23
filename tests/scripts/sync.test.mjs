@@ -81,6 +81,44 @@ describe('harness sync', () => {
     assert.equal(sh(a.dir, 'branch', '--show-current').trim(), 'develop');
     assert.doesNotMatch(sh(a.dir, 'worktree', 'list'), /harness-wt/);
   });
+  describe('recorte de minutos en repos existentes', () => {
+    const CI = (on) => `name: ci\non:\n${on}permissions:\n  contents: read\njobs: {}\n`;
+    const OLD_ON = '  push:\n    branches-ignore: [main]\n  pull_request:\n    # labels\n    types: [opened, labeled]\n';
+    const NEW_ON = '  pull_request:\n    branches: [develop, main]\n    # labels\n    types: [opened, labeled]\n';
+    const TRACKER = 'on:\n  pull_request:\n    types: [closed]\njobs:\n  comment:\n    if: github.event.pull_request.merged == true\n    env:\n      KEY: ZZZ\n';
+    const changesOf = (files, warnings = []) => Object.fromEntries(plan({ cwd: repo(files).dir, ref: 'origin/develop', version: '9.9.9', warnings }).map((c) => [c.path.split('/').pop(), c.after]));
+
+    test('ci.yml: sin push y solo PR hacia develop o main, conservando lo demás; idempotente', () => {
+      const warnings = [];
+      const out = changesOf({ '.github/workflows/ci.yml': CI(OLD_ON) }, warnings)['ci.yml'];
+      assert.equal(out, CI(NEW_ON));
+      assert.deepEqual(changesOf({ '.github/workflows/ci.yml': out }, warnings), {});
+      assert.deepEqual(warnings, []);
+    });
+    test('ci.yml con disparadores propios: no se toca y se avisa', () => {
+      const warnings = [];
+      const custom = CI('  push:\n    branches-ignore: [main]\n  pull_request:\n  schedule:\n    - cron: "0 1 * * *"\n');
+      assert.deepEqual(changesOf({ '.github/workflows/ci.yml': custom }, warnings), {});
+      assert.match(warnings.join(), /ci\.yml/);
+    });
+    test('borra pr-title, re-renderiza guard y en tracker-sync cambia solo el if', () => {
+      const out = changesOf({
+        '.github/workflows/pr-title.yml': 'uses: amannn/action-semantic-pull-request@abc\n',
+        '.github/workflows/guard-direct-push.yml': 'on: push\n',
+        '.github/workflows/tracker-sync.yml': TRACKER,
+      });
+      assert.equal(out['pr-title.yml'], null);
+      assert.equal(out['guard-direct-push.yml'], tpl('common/.github/workflows/guard-direct-push.yml'));
+      assert.match(out['tracker-sync.yml'], /merged_by\.type != 'Bot'/);
+      assert.match(out['tracker-sync.yml'], /KEY: ZZZ/);
+    });
+    test('--apply borra pr-title.yml con git rm', async () => {
+      const a = repo({ '.github/workflows/pr-title.yml': 'uses: amannn/action-semantic-pull-request@abc\n', 'README.md': 'x' });
+      const f = fakeCtx(root, { HARNESS_GH_BIN: fakeGh(join(root, 'gh3.log')) });
+      assert.equal(await run([a.dir, '--version', '9.9.9', '--apply', '--owner', 'acme'], f.ctx), 0, f.stdout + f.stderr);
+      assert.equal(sh(a.origin, 'ls-tree', '--name-only', 'chore/harness-9.9.9', '.github/workflows/').trim(), '');
+    });
+  });
   test('originSlug entiende https y ssh', () => {
     const r = repo({ 'a': 'x' });
     sh(r.dir, 'remote', 'set-url', 'origin', 'git@github.com:acme/piggy-back.git'); assert.deepEqual(originSlug(r.dir), { owner: 'acme', name: 'piggy-back' });

@@ -72,6 +72,12 @@ describe('merge-bot.yml', () => {
     assert.equal(runStep('Hechos del PR', { pr: pr([check('ci', 'SKIPPED'), check('web', 'SUCCESS')]), env }).out.ci_ran, 'false');
     assert.equal(runStep('Hechos del PR', { pr: pr([]), env }).out.title, 'feat: x');
   });
+  test('una rama que no es de un change (release, promoción, chore) se salta sin buscarla en el hub', () => {
+    const env = { INPUT_PR: '7', RUN_PR: '', RUN_SHA: '' };
+    const res = runStep('Hechos del PR', { pr: { ...pr([]), headRefName: 'release-please--branches--develop--components--x' }, env });
+    assert.equal(res.out.skip, 'true');
+    assert.equal(runStep('Hechos del PR', { pr: pr([]), env }).out.skip, 'false');
+  });
   test('harness merge-gate recibe --title y --ci-ran', () => {
     const s = script('harness merge-gate');
     assert.match(s, /--title "\$TITLE"/);

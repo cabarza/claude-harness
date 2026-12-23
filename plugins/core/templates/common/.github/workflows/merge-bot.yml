@@ -96,6 +96,8 @@ jobs:
           # Si llegaron commits después de la corrida de CI, esa corrida ya no es la del PR: se evaluará la nueva.
           if [ -n "$RUN_SHA" ] && [ "$RUN_SHA" != "$(jq -r .headRefOid pr.json)" ]; then skip "Llegaron commits después de esta corrida de CI: se evaluará la corrida nueva."; fi
           head=$(jq -r .headRefName pr.json); base=$(jq -r .baseRefName pr.json)
+          # Solo las ramas de un change tienen intent en el hub; buscar otra allí hacía fallar el checkout.
+          if [[ "$head" != feature/* ]]; then skip "El PR #$n no es de un change (feature/…): lo mergea una persona."; fi
           # Los checks de este mismo workflow no cuentan.
           checks=$(jq -r '[.statusCheckRollup[] | select((.workflowName // "") | IN("merge-bot", "pr-signal") | not) |
             if .__typename == "StatusContext" then (if .state == "SUCCESS" then "ok" elif .state == "PENDING" then "pending" else "red" end)

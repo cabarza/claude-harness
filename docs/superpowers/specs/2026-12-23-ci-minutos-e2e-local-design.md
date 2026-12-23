@@ -51,7 +51,7 @@ Sobre los mismos 2.874 minutos:
 | CI en push a ramas y al integrar | 883 | 0 |
 | CI, imagen y web en PR hijo → padre | 372 | 0 |
 | Imagen y web en PR hacia `develop` | 237 | 0 |
-| `pr-title`, `guard-direct-push`, `tracker-sync` | 504 | ~0 |
+| `pr-title`, `guard-direct-push`, `tracker-sync` | 504 | ~0 (salvo la revisión diaria: ~150 al mes con 5 repos) |
 | CI en el PR hacia `develop` | 323 | 323 |
 | Imagen y web al integrar (sin construir dos veces) | 382 | ~230 |
 | Merge bot, deploy, infra y releases | 173 | ~180 |

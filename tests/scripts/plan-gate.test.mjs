@@ -1,6 +1,11 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { classifyPlan, PlanError } from '../../plugins/core/lib/plan-rules.mjs';
+import { run, digest } from '../../plugins/core/scripts/plan-gate.mjs';
 
 const AWS = 'registry.opentofu.org/hashicorp/aws';
 const rc = (type, actions, after, { before = null, unknown = {}, address = `${type}.x`, importing, ...extra } = {}) => ({
@@ -104,5 +109,84 @@ describe('classifyPlan: forma', () => {
     const r = classifyPlan(plan([...create('aws_ssm_parameter', ssm), ...create('aws_iam_role', { name: 'r' })]));
     assert.deepEqual(r.changes[0].reasons, []);
     assert.ok(r.changes[1].reasons.length > 0);
+  });
+});
+
+const gate = async (content, args = []) => {
+  const dir = mkdtempSync(join(tmpdir(), 'plan-gate-'));
+  const file = join(dir, 'plan.json');
+  if (content !== null) writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content));
+  let stdout = ''; let stderr = '';
+  const code = await run([file, ...args], { cwd: dir, env: {}, stdout: { write: (t) => { stdout += t; } }, stderr: { write: (t) => { stderr += t; } } });
+  rmSync(dir, { recursive: true, force: true });
+  return { code, stdout, stderr };
+};
+
+describe('digest', () => {
+  const two = [...create('aws_ssm_parameter', ssm), ...create('aws_cloudwatch_log_group', logs(7))];
+  const prov = (command) => ({ configuration: config([res('aws_ssm_parameter', { provisioners: [{ type: 'local-exec', expressions: { command: { constant_value: command } } }] })]) });
+
+  test('no depende del orden', () => {
+    const reordered = [...two].reverse().map((r) => ({ ...r, change: Object.fromEntries(Object.entries(r.change).reverse()) }));
+    assert.equal(digest(plan(reordered)), digest(plan(two)));
+    assert.match(digest(plan(two)), /^[0-9a-f]{64}$/);
+  });
+
+  test('cambia con un valor nuevo', () => {
+    assert.notEqual(digest(plan(create('aws_ssm_parameter', { ...ssm, value: 'otro' }))), digest(plan(create('aws_ssm_parameter', ssm))));
+  });
+
+  test('cambia con el comando de un provisioner', () => {
+    assert.notEqual(digest(plan(two, prov('echo a'))), digest(plan(two, prov('echo b'))));
+  });
+});
+
+describe('harness plan-gate', () => {
+  const allowed = plan(create('aws_ssm_parameter', ssm));
+  const denied = plan(create('aws_iam_role', { name: 'r' }));
+
+  test('permitido sale con 0 y human con 4', async () => {
+    assert.equal((await gate(allowed)).code, 0);
+    const r = await gate(denied);
+    assert.equal(r.code, 4);
+    assert.match(r.stdout, /^digest: [0-9a-f]{64}$/m);
+    assert.match(r.stdout, /aws_iam_role\.x \(create\): /);
+  });
+
+  test('solo el digest exacto aprueba', async () => {
+    const ok = await gate(denied, ['--approve', digest(denied), '--json']);
+    assert.equal(ok.code, 0);
+    assert.equal(JSON.parse(ok.stdout).approved, true);
+    assert.equal((await gate(denied, ['--approve', digest(allowed)])).code, 4);
+    assert.equal((await gate(denied, ['--approve', ''])).code, 4);
+  });
+
+  test('un plan ilegible sale con 1 aunque se apruebe', async () => {
+    const errored = { ...denied, errored: true };
+    for (const content of [null, 'no es json S3CR3T0', errored]) {
+      const r = await gate(content, ['--approve', digest(denied)]);
+      assert.equal(r.code, 1);
+      assert.ok(!r.stderr.includes('S3CR3T0'));
+    }
+  });
+
+  test('sin archivo es error de uso', async () => {
+    assert.equal(await run([], { cwd: '.', env: {}, stdout: { write() {} }, stderr: { write() {} } }), 2);
+  });
+
+  test('no imprime valores del plan', async () => {
+    const secret = plan(create('aws_ssm_parameter', { ...ssm, type: 'SecureString', value: 'S3CR3T0' }));
+    for (const args of [[], ['--json']]) assert.ok(!(await gate(secret, args)).stdout.includes('S3CR3T0'));
+  });
+
+  test('plan real de OpenTofu', async () => {
+    const file = fileURLToPath(new URL('../fixtures/tofu-plan/plan.json', import.meta.url));
+    const r = await gate(readFileSync(file, 'utf8'), ['--json']);
+    assert.equal(r.code, 4);
+    const out = JSON.parse(r.stdout);
+    assert.deepEqual(out.global, []);
+    const reasons = Object.fromEntries(out.changes.map((c) => [c.address, c.reasons]));
+    for (const a of ['aws_ssm_parameter.ok', 'aws_cloudwatch_log_group.ok', 'aws_route53_record.ok', 'aws_sns_topic.ok']) assert.deepEqual(reasons[a], [], a);
+    for (const a of ['aws_iam_role.no', 'aws_ssm_parameter.secure']) assert.ok(reasons[a].length > 0, a);
   });
 });

@@ -23,6 +23,7 @@ const COMMANDS = {
   sync: 'sync.mjs',
   doctor: 'doctor.mjs',
   env: 'env.mjs',
+  'plan-gate': 'plan-gate.mjs',
 };
 
 function usage() {

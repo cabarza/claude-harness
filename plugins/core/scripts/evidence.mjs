@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { git } from '../lib/git.mjs';
-import { codeHash, evidencePath, readEvidence, EVIDENCE_DIR } from '../lib/evidence.mjs';
+import { codeHash, evidencePath, readEvidence, isEvidence, EVIDENCE_DIR } from '../lib/evidence.mjs';
 import { findReports, parseJUnit } from './spec-coverage.mjs';
 import { parseCli, UsageError } from './_util.mjs';
 
@@ -17,7 +17,7 @@ const HELP = `Uso: harness evidence <run|check> [--branch <rama>]
 
 /** Cambios sin commitear, sin contar la propia evidencia. */
 const dirty = (cwd) => git(['status', '--porcelain', '--untracked-files=all', '--no-renames'], { cwd })
-  .split('\n').filter(Boolean).map((l) => l.slice(3)).filter((p) => !p.startsWith(EVIDENCE_DIR));
+  .split('\n').filter(Boolean).map((l) => l.slice(3)).filter((p) => !isEvidence(p));
 
 /** mtime de un archivo recién creado: mismo reloj que usará `task ci` al escribir los reportes. */
 function now() {

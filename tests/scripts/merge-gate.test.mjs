@@ -314,6 +314,12 @@ describe('merge-gate: evidencia local, CI y título', () => {
     assert.equal((await gate(r, h, ['--title', 'feat(api)!: carrito'], { evidence: false })).decision, 'merge');
     r.cleanup();
   });
+  test('otro archivo dentro de .harness/evidence sí cuenta para el alcance', async () => {
+    const h = await hub(); const r = codeRepo({ ...CODE, '.harness/evidence/sub/truco.js': 'x\n' });
+    const res = await gate(r, h);
+    assert.ok(failed(res).includes('alcance'), JSON.stringify(res.items));
+    r.cleanup();
+  });
   test('la evidencia no es un archivo fuera del alcance en un repo de infra', async () => {
     const r = tmpRepo({ files: { 'infra/tofu/main.tf': 'locals {\n  a = 1\n}\n' } });
     r.run('update-ref', `refs/remotes/origin/feature/${ID}`, 'HEAD');

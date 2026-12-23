@@ -7,7 +7,7 @@ import { resolveBase, git } from '../lib/git.mjs';
 import { parseCli, UsageError, writeJson, matchGlob } from './_util.mjs';
 import { planRows, expandScenarios, ticketKey } from '../lib/plan.mjs';
 import { infraRisks } from '../lib/infra-merge.mjs';
-import { codeHash, readEvidence, EVIDENCE_DIR } from '../lib/evidence.mjs';
+import { codeHash, readEvidence, isEvidence } from '../lib/evidence.mjs';
 
 export { planRows, expandScenarios, ticketKey };
 import { run as runIntent } from './intent.mjs';
@@ -60,7 +60,7 @@ function infraReview(cwd, base) {
   const isInfra = existsSync(join(cwd, 'infra', 'tofu')) || Boolean((git(['ls-tree', base, 'infra/tofu'], { cwd, allowFail: true }) ?? '').trim());
   if (!isInfra) return null;
   // Sin detección de renombres: mover un archivo fuera de .github también cuenta.
-  const files = (git(['diff', '--name-only', '--no-renames', '--merge-base', base, 'HEAD'], { cwd, allowFail: true }) ?? '').split('\n').filter((f) => f && !f.startsWith(EVIDENCE_DIR));
+  const files = (git(['diff', '--name-only', '--no-renames', '--merge-base', base, 'HEAD'], { cwd, allowFail: true }) ?? '').split('\n').filter((f) => f && !isEvidence(f));
   const from = (git(['merge-base', base, 'HEAD'], { cwd, allowFail: true }) ?? '').trim() || base;
   return infraRisks(files, (path, side) => git(['show', `${side === 'base' ? from : 'HEAD'}:${path}`], { cwd, allowFail: true }));
 }
@@ -164,7 +164,7 @@ export async function evaluate(o, ctx) {
   const proposal = readFileSync(join(changeDir, 'proposal.md'), 'utf8');
   const base = resolveBase({ cwd: ctx.cwd, base: `origin/${o['base-ref']}`, env: ctx.env });
   // Solo lo commiteado: lo que el workflow deje sin trackear (reportes, checkouts auxiliares) no es parte del PR.
-  const files = (git(['diff', '--name-only', '--merge-base', base, 'HEAD'], { cwd: ctx.cwd, allowFail: true }) ?? '').split('\n').filter((f) => f && !f.startsWith(EVIDENCE_DIR));
+  const files = (git(['diff', '--name-only', '--merge-base', base, 'HEAD'], { cwd: ctx.cwd, allowFail: true }) ?? '').split('\n').filter((f) => f && !isEvidence(f));
 
   const risks = infraReview(ctx.cwd, base);
   if (risks) add('infra', risks.length === 0, risks.length ? `Lo revisa una persona (workflows, proveedores o algo que corre en el plan): ${risks.slice(0, 8).join(', ')}.` : 'Solo cambios que plan-gate puede juzgar.', 'human');

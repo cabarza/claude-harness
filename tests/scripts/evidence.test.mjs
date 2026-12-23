@@ -32,6 +32,20 @@ describe('harness evidence', () => {
     r.write('src/a.js', '2'); r.commit();
     assert.notEqual(codeHash(r.dir), h);
   });
+  test('la huella no depende de core.quotePath (rutas con acentos)', () => {
+    const r = repo();
+    r.write('docs/decisión.md', 'x'); r.commit();
+    r.run('config', 'core.quotePath', 'false');
+    const local = codeHash(r.dir);
+    r.run('config', 'core.quotePath', 'true');
+    assert.equal(codeHash(r.dir), local);
+  });
+  test('solo se excluyen los .json de evidencia: otro archivo en la carpeta cuenta', () => {
+    const r = repo();
+    const h = codeHash(r.dir);
+    r.write('.harness/evidence/truco.js', 'x'); r.commit();
+    assert.notEqual(codeHash(r.dir), h);
+  });
   test('run corre task ci y escribe huella y casos, sin salidas del comando', async () => {
     const r = repo();
     const res = await go(r, ['run']);

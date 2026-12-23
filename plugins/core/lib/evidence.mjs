@@ -4,12 +4,15 @@ import { createHash } from 'node:crypto';
 import { git } from './git.mjs';
 
 export const EVIDENCE_DIR = '.harness/evidence/';
+/** Solo los JSON de la carpeta son evidencia; cualquier otra cosa ahí es código y se revisa como tal. */
+export const isEvidence = (path) => /^\.harness\/evidence\/[^/]+\.json$/.test(path);
 
 /** sha256 del árbol de `ref` sin la evidencia: commitearla no la invalida. */
 export function codeHash(cwd, ref = 'HEAD') {
-  const lines = git(['ls-tree', '-r', '--full-tree', ref], { cwd }).split('\n')
-    .filter((l) => l && !l.slice(l.indexOf('\t') + 1).startsWith(EVIDENCE_DIR));
-  return `sha256:${createHash('sha256').update(lines.join('\n')).digest('hex')}`;
+  // -z: rutas sin comillas ni escapes, iguales en cualquier máquina sea cual sea core.quotePath.
+  const entries = git(['ls-tree', '-r', '-z', '--full-tree', ref], { cwd }).split('\0')
+    .filter((l) => l && !isEvidence(l.slice(l.indexOf('\t') + 1)));
+  return `sha256:${createHash('sha256').update(entries.join('\0')).digest('hex')}`;
 }
 
 export const evidencePath = (branch) => `${EVIDENCE_DIR}${branch.replace(/\//g, '-')}.json`;

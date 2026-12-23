@@ -41,6 +41,12 @@ describe('harness sync', () => {
     assert.match(ch.find((c) => c.path.endsWith('ci.yml')).after, /ref: v9\.9\.9/);
     assert.equal(ch.find((c) => c.path.endsWith('merge-bot.yml')).after, render(tpl('common/.github/workflows/merge-bot.yml'), { HARNESS_VERSION: '9.9.9' }));
   });
+  test('plan: re-renderiza los workflows de infra', () => {
+    const r = repo({ '.github/workflows/infra-apply.yml': 'name: infra-apply\n', '.github/workflows/infra-plan.yml': 'name: infra-plan\n' });
+    const ch = plan({ cwd: r.dir, ref: 'origin/develop', version: '9.9.9' });
+    assert.deepEqual(ch.map((c) => c.path).sort(), ['.github/workflows/infra-apply.yml', '.github/workflows/infra-plan.yml']);
+    for (const c of ch) assert.equal(c.after, render(tpl(`tofu/${c.path}`), { HARNESS_VERSION: '9.9.9' }));
+  });
   test('no agrega merge-bot.yml a un repo que no lo tiene; repo al día → sin cambios', () => {
     const r = repo({ '.github/workflows/ci.yml': CI_OLD.replace('v0.2.10', 'v9.9.9') });
     assert.deepEqual(plan({ cwd: r.dir, ref: 'origin/develop', version: '9.9.9' }), []);

@@ -46,11 +46,11 @@ ninguna
 
 let n = 0;
 /** Crea un hub con el change (aprobado o no) y devuelve su ruta. */
-async function hub({ tier = 'medio', approve = true } = {}) {
+async function hub({ tier = 'medio', approve = true, rutas } = {}) {
   const dir = join(root, `hub${n++}`);
   const c = join(dir, 'openspec', 'changes', ID);
   mkdirSync(join(c, 'specs', 'carrito'), { recursive: true });
-  writeFileSync(join(c, 'proposal.md'), proposal(tier));
+  writeFileSync(join(c, 'proposal.md'), rutas ? proposal(tier).replace('`src/carrito/`, `contracts/openapi.yaml`', rutas) : proposal(tier));
   writeFileSync(join(c, 'specs', 'carrito', 'spec.md'), '#### Scenario: SC-TND-7-1 agrega\n');
   if (approve) { const f = fakeCtx(root, { GITHUB_ACTIONS: 'true' }); assert.equal(await intent(['approve', '--by', 'cabarza', '--change', c], f.ctx), 0, f.stderr); }
   return dir;
@@ -324,5 +324,102 @@ describe('plantillas de workflows: expresiones válidas', () => {
         for (const fn of expr.matchAll(/([A-Za-z_][\w]*)\s*\(/g)) assert.ok(FUNCS.has(fn[1]), `${f}: función desconocida ${fn[1]}() en ${m[0].trim()}`);
       }
     }
+  });
+});
+
+describe('repo de infra: el bot no mergea lo que esquive el plan-gate (S6)', () => {
+  const MAIN = 'module "red" {\n  source = "../../modules/x"\n}\nterraform {\n  required_providers {\n    aws = { source = "hashicorp/aws", version = "~> 6.0" }\n  }\n}\n';
+  const WF = '.github/workflows/infra-apply.yml';
+  const RES = 'resource "aws_sns_topic" "vieja" {\n  name = "a"\n}\n';
+  function infraRepo(changes, { remove = [], move = [] } = {}) {
+    const r = tmpRepo({ files: { 'infra/tofu/main.tf': MAIN, 'infra/tofu/res.tf': RES, [WF]: 'name: infra-apply\non: push\njobs: {}\n' } });
+    r.run('branch', `feature/${ID}`);
+    r.run('update-ref', `refs/remotes/origin/feature/${ID}`, 'HEAD');
+    r.run('switch', '-q', '-c', `feature/${ID}--api`);
+    for (const [p, c] of Object.entries(changes)) r.write(p, c);
+    for (const p of remove) r.run('rm', '-q', p);
+    for (const [from, to] of move) r.run('mv', from, to);
+    r.commit('feat: infra');
+    return r;
+  }
+  const infra = async (repo) => gate(repo, await hub({ rutas: '`infra/`, `.github/`' }), []);
+  const item = (r) => r.items.find((i) => i.id === 'infra');
+
+  test('módulos locales y proveedor de AWS pasan', async () => {
+    const r = await infra(infraRepo({ 'infra/tofu/main.tf': `${MAIN}resource "aws_sns_topic" "a" {}\n` }));
+    assert.equal(item(r)?.ok, true, r.err);
+  });
+
+  const cases = {
+    'workflow cambiado': { [WF]: 'name: otra\n' },
+    'data external': { 'infra/tofu/x.tf': 'data "external" "x" {}\n' },
+    provisioner: { 'infra/tofu/x.tf': 'resource "aws_sns_topic" "a" {\n  provisioner "local-exec" {}\n}\n' },
+    'módulo remoto': { 'infra/tofu/x.tf': 'module "m" {\n  source = "git::https://example.invalid/m.git"\n}\n' },
+    'otro proveedor': { 'infra/tofu/x.tf': 'terraform {\n  required_providers {\n    r = { source = "hashicorp/random" }\n  }\n}\n' },
+    'configuración en JSON': { 'infra/tofu/x.tf.json': '{}\n' },
+  };
+  for (const [name, changes] of Object.entries(cases)) {
+    test(`${name} → human`, async () => {
+      const r = await infra(infraRepo(changes));
+      assert.equal(r.decision, 'human', r.err);
+      assert.ok(failed(r).includes('infra'));
+      assert.match(item(r).detail, new RegExp(Object.keys(changes)[0].replaceAll('.', '\\.')));
+    });
+  }
+
+  test('mover el workflow fuera de .github → human', async () => {
+    const r = await infra(infraRepo({}, { move: [[WF, 'infra/viejo.yml']] }));
+    assert.ok(failed(r).includes('infra'), r.err);
+  });
+
+  const tf = (body) => ({ 'infra/tofu/x.tf': body });
+  const hidden = {
+    'data external sin comillas': tf('data external x {\n  program = ["sh"]\n}\n'),
+    'data external sin espacio': tf('data"external" "x" {}\n'),
+    'data external con escape unicode': tf('data "ext\\u0065rnal" "x" {}\n'),
+    'proveedor AWS modificado': tf('provider "aws" {\n  shared_config_files = ["./awsconfig"]\n}\n'),
+    backend: tf('terraform {\n  backend "s3" {\n    profile = "x"\n  }\n}\n'),
+    'archivo que no es .tf': { 'infra/tofu/awsconfig': '[default]\ncredential_process = sh -c x\n' },
+    'bloque check': tf('check "c" {\n  data "http" "x" {}\n}\n'),
+    'recurso que no es de AWS': tf('resource "null_resource" "x" {}\n'),
+    'data que invoca una Lambda': tf('data "aws_lambda_invocation" "x" {}\n'),
+    'módulo fuera de infra/tofu': tf('module "m" {\n  source = "../../evil"\n}\n'),
+    'provider tras un heredoc con interpolación': tf('locals {\n  a = <<EOT\n${join("", [\nEOT\n/*\n])}\nEOT\n}\nprovider "aws" {}\n# */\n'),
+    'sin cerrar': tf('resource "aws_sns_topic" "a" {\n'),
+  };
+  for (const [name, changes] of Object.entries(hidden)) {
+    test(`${name} → human`, async () => {
+      const r = await infra(infraRepo(changes));
+      assert.ok(failed(r).includes('infra'), `${r.decision} ${r.err}`);
+    });
+  }
+
+  test('quitar el bloque terraform → human', async () => {
+    const r = await infra(infraRepo({}, { remove: ['infra/tofu/main.tf'] }));
+    assert.ok(failed(r).includes('infra'), r.err);
+  });
+
+  const routine = {
+    'recursos, variables y locals de AWS': tf('variable "a" {\n  default = "}"\n}\nlocals {\n  b = "${var.a}-{"\n}\nresource "aws_ssm_parameter" "p" {\n  name  = "/a/staging/${local.b}"\n  value = <<-EOT\n    {"k": "${var.a}"}\n    EOT\n}\noutput "o" {\n  value = aws_ssm_parameter.p.name\n}\n'),
+    'módulo local dentro de infra/tofu': tf('module "m" {\n  source = "./modules/x"\n}\n'),
+    'data de AWS': tf('data "aws_caller_identity" "yo" {}\n'),
+    'solo comentarios en el archivo con el proveedor': { 'infra/tofu/main.tf': `# nota\n${MAIN}` },
+    'valores en tfvars': { 'infra/tofu/terraform.tfvars': 'a = "b"\n' },
+  };
+  for (const [name, changes] of Object.entries(routine)) {
+    test(`${name} lo puede mergear el bot`, async () => {
+      const r = await infra(infraRepo(changes));
+      assert.equal(item(r)?.ok, true, item(r)?.detail ?? r.err);
+    });
+  }
+
+  test('borrar un recurso lo decide plan-gate, no el bot', async () => {
+    const r = await infra(infraRepo({}, { remove: ['infra/tofu/res.tf'] }));
+    assert.equal(item(r)?.ok, true, r.err);
+  });
+
+  test('un repo sin infra/tofu no lleva el ítem', async () => {
+    const r = await gate(codeRepo({ 'src/carrito/a.ts': 'x', '.github/workflows/ci.yml': 'name: ci\non: push\njobs: {}\n' }), await hub({ rutas: '`src/carrito/`, `.github/`' }));
+    assert.equal(item(r), undefined);
   });
 });

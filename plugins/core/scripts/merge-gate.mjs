@@ -31,6 +31,8 @@ Decide si un PR se puede mergear sin una persona. Salidas (exit):
   --max-tier <tier>         tier más alto que el bot puede mergear: bajo|medio|alto. Por defecto alto (el tier no bloquea:
                             el intent aprobado ya cubre el riesgo). Úsalo para restringir el bot, p. ej. --max-tier medio
   --json                    salida JSON
+En un repo con infra/tofu es human tocar .github/**, *.tf.json, o un .tf con provisioner, data external/http o un
+source que no sea local ni hashicorp/aws (S6).
 Un PR hacia main nunca es automatizable (§32 S7).
 `;
 
@@ -45,6 +47,19 @@ export function classifyPr(head, base) {
   m = head.includes('--') ? null : PARENT_RE.exec(head);
   if (m && base === 'develop') return { kind: 'parent', id: m[1], part: null };
   return { kind: null };
+}
+
+// En un repo de infra estos cambios ejecutan código durante el plan o cambian el freno del apply (S6).
+const RUNS_CODE = /\bprovisioner\b|\bdata\s+"(external|http)"|\bsource\s*=\s*"(?!\.\.?\/|hashicorp\/aws")/;
+
+/** Archivos de un repo de infra que solo puede mergear una persona; null si no es un repo de infra. */
+function infraRisks(cwd, base) {
+  const isInfra = existsSync(join(cwd, 'infra', 'tofu')) || Boolean((git(['ls-tree', base, 'infra/tofu'], { cwd, allowFail: true }) ?? '').trim());
+  if (!isInfra) return null;
+  // Sin detección de renombres: mover un archivo fuera de .github también cuenta.
+  const files = (git(['diff', '--name-only', '--no-renames', '--merge-base', base, 'HEAD'], { cwd, allowFail: true }) ?? '').split('\n').filter(Boolean);
+  return files.filter((f) => f.startsWith('.github/') || /\.(tf|tofu)\.json$/.test(f)
+    || (/\.(tf|tofu)$/.test(f) && RUNS_CODE.test(git(['show', `HEAD:${f}`], { cwd, allowFail: true }) ?? '')));
 }
 
 const hasGlob = (s) => /[*?{]/.test(s);
@@ -135,6 +150,9 @@ export async function evaluate(o, ctx) {
   const base = resolveBase({ cwd: ctx.cwd, base: `origin/${o['base-ref']}`, env: ctx.env });
   // Solo lo commiteado: lo que el workflow deje sin trackear (reportes, checkouts auxiliares) no es parte del PR.
   const files = (git(['diff', '--name-only', '--merge-base', base, 'HEAD'], { cwd: ctx.cwd, allowFail: true }) ?? '').split('\n').filter(Boolean);
+
+  const risks = infraRisks(ctx.cwd, base);
+  if (risks) add('infra', risks.length === 0, risks.length ? `Lo revisa una persona (workflows o código que corre en el plan): ${risks.slice(0, 8).join(', ')}.` : 'Sin cambios que esquiven el plan-gate.', 'human');
 
   // Tier: el mayor entre el de la propuesta y el del diff (solo sube). Por defecto no bloquea (§32 S2): el intent
   // aprobado, el alcance, los checks y los escenarios ya cubren el riesgo. Con --max-tier se restringe el bot.

@@ -22,7 +22,7 @@
 ```
 - Valida las opciones contra el `$schema`: Renovate renombra o depreca opciones entre versiones mayores.
 - `baseBranches: ["develop"]`: los PRs siguen el flujo normal; los fixes de seguridad urgentes pueden ir a `main` como `fix/` por decisión de la persona.
-- Sin `automerge` (§28 U1). Los títulos deben pasar `pr-title.yml`: ajusta `commitMessagePrefix`/`semanticCommits` y el ticket según la convención del repo.
+- Sin `automerge` (§28 U1). Los títulos deben ser Conventional Commits: ajusta `commitMessagePrefix`/`semanticCommits` y el ticket según la convención del repo.
 - Las ramas de Renovate (`renovate/*`) no siguen `feature/<TICKET>-…` y `harness branch-check` las rechaza: en `ci.yml` omite ese paso con `if: ${{ !startsWith(github.head_ref || github.ref_name, 'renovate/') }}` (o decide con la persona otra convención).
 
 ## Comandos de escaneo (local y CI)

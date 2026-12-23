@@ -1,6 +1,6 @@
 ---
 name: repo-standards
-description: Usar cuando se crea o ajusta un repo, el README.md, commits, ramas, PRs, versiones o el gestor de paquetes. Disparadores - README, CHANGELOG, release-please, semver, Conventional Commits, commitlint, lefthook, pr-title.yml, git flow, feature/<TICKET>, fix/, develop, packageManager, pnpm, Corepack, package-lock.json, yarn.lock, branch naming.
+description: Usar cuando se crea o ajusta un repo, el README.md, commits, ramas, PRs, versiones o el gestor de paquetes. Disparadores - README, CHANGELOG, release-please, semver, Conventional Commits, commitlint, lefthook, título de PR, git flow, feature/<TICKET>, fix/, develop, packageManager, pnpm, Corepack, package-lock.json, yarn.lock, branch naming.
 ---
 
 # Estándares de repo: README, commits, ramas, versiones y pnpm
@@ -22,7 +22,7 @@ Todo repo del harness se ve igual desde fuera: mismo README, mismo flujo git, mi
 1. **README estándar** con un único H1 y estas secciones `##`: Propósito, Arquitectura y stack, Requisitos, Inicio rápido (`task setup`, `task dev`), Comandos (Taskfile), Variables de entorno (**solo nombres**), Pruebas, Despliegue, Versionado, Contribución, Licencia y ownership. Gate: `harness readme-check` + markdownlint en `ci.yml`.
 2. **CHANGELOG.md nunca a mano.** Lo genera release-please; tampoco se tocan `version` ni `.release-please-manifest.json`. Gate: hook de archivos protegidos (`policy.mjs`).
 3. **Semver con release-please:** un paquete por repo (multirepo) o modo manifest (monorepo). `feat` → minor, `fix` → patch, `!`/`BREAKING CHANGE:` → major. El tag `v*` lo crea release-please al mergear su PR; el agente no crea tags ni releases (hook).
-4. **Conventional Commits** con footer `Refs: <TICKET>` obligatorio. Local: lefthook + commitlint (`commit-msg`). Gate real: `pr-title.yml` valida el título del PR, que es el mensaje del squash.
+4. **Conventional Commits** con footer `Refs: <TICKET>` obligatorio. Local: lefthook + commitlint (`commit-msg`). Gate real: `harness merge-gate` valida el título del PR (no hay workflow aparte).
 5. **Ramas** (gate: `harness branch-check`, local y CI):
    - padre `feature/<TICKET>-<slug>` desde `develop`;
    - hijo `feature/<TICKET>-<slug>--<parte>` desde su padre (`--`, nunca `/`);

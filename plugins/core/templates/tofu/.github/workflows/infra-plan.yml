@@ -4,6 +4,7 @@
 name: infra-plan
 on:
   pull_request:
+    branches: [develop, main]
     paths:
       - 'infra/**'
 permissions:

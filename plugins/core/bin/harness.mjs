@@ -24,6 +24,7 @@ const COMMANDS = {
   doctor: 'doctor.mjs',
   env: 'env.mjs',
   'plan-gate': 'plan-gate.mjs',
+  evidence: 'evidence.mjs',
 };
 
 function usage() {

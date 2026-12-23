@@ -88,6 +88,7 @@ El tipo `tofu` crea el repo de infraestructura con ECR, los roles OIDC por repo 
 | `harness intent check\|hash\|verify\|approve` | Intent del change y su aprobación (§32 S1): valida la propuesta, calcula su hash y comprueba `approval.json`, que solo escribe la CI tras el label `intent-approved` de una persona |
 | `harness merge-gate --head-ref … --base-ref … --checks …` | Decide si el merge bot puede mergear un PR (§32 S2): `merge`, `wait`, `blocked` o `human`. El tier no bloquea (`--max-tier` lo restringe). Solo evalúa; el merge lo hace el workflow `merge-bot.yml` |
 | `harness sync [<repo>...] [--version] [--check\|--apply]` | Alinea los repos con una versión del harness: re-renderiza `merge-bot.yml` e `intent-approval.yml` y sube el pin del CLI; con `--apply` abre un PR por repo y exige que el tag exista |
+| `harness evidence <run\|check>` | Corre `task ci` en local y deja la evidencia ligada al código, que el merge bot exige en los PR hijos (§32 S9) |
 | `harness doctor merge-bot [--repo owner/nombre]` | Diagnostica por qué el merge bot no funciona: rama por defecto, tag del pin, variables, secret, hub y causa de la última corrida fallida |
 | `harness scaffold [<tipo>] --dest <dir> [--var K=V]` | Plantillas del repo (CI, Taskfile, lefthook, release-please, compose, despliegue…) sin sobrescribir; toma clave, nombre y tipo del perfil. Tipos: `nest`, `liquibase`, `expo`, `astro`, `docs`, `tofu` |
 

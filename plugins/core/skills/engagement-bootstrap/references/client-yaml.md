@@ -40,10 +40,10 @@ approvers:
 
 | Stack | `local` | `ci` | extra medio | revisor (alto) |
 | --- | --- | --- | --- | --- |
-| docs | markdownlint, commitlint, verify | ci, conventional-title, guard-direct-push | — | — |
-| liquibase | markdownlint, commitlint, verify | check-sql, db-proof, conventional-title, guard-direct-push | check-sql, db-proof | db-migration-reviewer |
-| nest | markdownlint, commitlint, verify | lint, typecheck, test, test-int, contract-lint, contract-diff, conventional-title, guard-direct-push | test-int, contract-diff | security-privacy-reviewer |
-| expo | markdownlint, commitlint, verify | lint, typecheck, test, build-web, e2e, conventional-title, guard-direct-push | e2e | security-privacy-reviewer |
-| astro | markdownlint, commitlint, verify | verify (astro check, test, build), conventional-title, guard-direct-push | build | — |
+| docs | markdownlint, commitlint, verify | ci, guard-direct-push | — | — |
+| liquibase | markdownlint, commitlint, verify | check-sql, db-proof, guard-direct-push | check-sql, db-proof | db-migration-reviewer |
+| nest | markdownlint, commitlint, verify | lint, typecheck, test, test-int, contract-lint, contract-diff, guard-direct-push | test-int, contract-diff | security-privacy-reviewer |
+| expo | markdownlint, commitlint, verify | lint, typecheck, test, build-web, e2e, guard-direct-push | e2e | security-privacy-reviewer |
+| astro | markdownlint, commitlint, verify | verify (astro check, test, build), guard-direct-push | build | — |
 
 Un cambio a `.github/workflows`, IaC o deploy suma `pipeline-security-reviewer` en cualquier stack.

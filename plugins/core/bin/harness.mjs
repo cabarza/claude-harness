@@ -22,6 +22,7 @@ const COMMANDS = {
   'merge-gate': 'merge-gate.mjs',
   sync: 'sync.mjs',
   doctor: 'doctor.mjs',
+  env: 'env.mjs',
 };
 
 function usage() {

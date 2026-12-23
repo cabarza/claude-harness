@@ -1,0 +1,108 @@
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { classifyPlan, PlanError } from '../../plugins/core/lib/plan-rules.mjs';
+
+const AWS = 'registry.opentofu.org/hashicorp/aws';
+const rc = (type, actions, after, { before = null, unknown = {}, address = `${type}.x`, importing, ...extra } = {}) => ({
+  address, type, mode: 'managed', provider_name: AWS,
+  change: { actions, before, after, after_unknown: unknown, ...(importing ? { importing } : {}) }, ...extra,
+});
+const res = (type, extra = {}) => ({ address: `${type}.x`, mode: 'managed', type, expressions: {}, ...extra });
+const config = (resources = [res('aws_sns_topic')], extra = {}) => ({
+  provider_config: { aws: { full_name: AWS } }, root_module: { resources }, ...extra,
+});
+const plan = (changes, extra = {}) => ({ format_version: '1.2', resource_changes: changes, configuration: config(), ...extra });
+const verdict = (changes, extra) => classifyPlan(plan(changes, extra)).verdict;
+
+const ssm = { name: '/acme/staging/X', type: 'String', value: 'v' };
+const dns = { name: 'api.staging.acme.cl', type: 'A' };
+const sg = { name: 'web', tags: { a: '1' }, tags_all: { a: '1' }, ingress: [] };
+const logs = (days) => ({ name: '/acme/staging', retention_in_days: days });
+const alarm = { alarm_name: 'acme-staging-cpu', alarm_actions: ['arn:aws:sns:us-east-1:1:t'], ok_actions: null, insufficient_data_actions: null };
+const create = (type, after, opts) => [rc(type, ['create'], after, opts)];
+const update = (type, before, after, opts) => [rc(type, ['update'], after, { before, ...opts })];
+
+describe('classifyPlan: se aplica solo', () => {
+  const cases = {
+    'plan vacío': [],
+    'no-op': [rc('aws_iam_role', ['no-op'], { name: 'r' }, { before: { name: 'r' } })],
+    'lectura de un data source': [rc('aws_iam_policy_document', ['read'], {}, { mode: 'data' })],
+    'parámetro SSM String': create('aws_ssm_parameter', ssm),
+    'log group': create('aws_cloudwatch_log_group', logs(7)),
+    'sube la retención de logs': update('aws_cloudwatch_log_group', logs(7), logs(30)),
+    'alarma que avisa a SNS': create('aws_cloudwatch_metric_alarm', alarm),
+    'tópico SNS sin política': create('aws_sns_topic', { name: 'acme-staging-alerts' }, { unknown: { policy: true, arn: true } }),
+    'DNS de staging': create('aws_route53_record', dns),
+    'solo tags en un security group': update('aws_security_group', sg, { ...sg, tags: { a: '2' }, tags_all: { a: '2' } }),
+  };
+  for (const [name, changes] of Object.entries(cases)) test(name, () => assert.equal(verdict(changes), 'auto'));
+});
+
+describe('classifyPlan: espera a una persona', () => {
+  const cases = {
+    delete: [rc('aws_ssm_parameter', ['delete'], null, { before: ssm })],
+    replace: [rc('aws_ssm_parameter', ['delete', 'create'], ssm, { before: ssm })],
+    forget: [rc('aws_ssm_parameter', ['forget'], null, { before: ssm })],
+    import: create('aws_ssm_parameter', ssm, { importing: { id: 'x' } }),
+    'movimiento sin cambios': [rc('aws_ssm_parameter', ['no-op'], ssm, { before: ssm, previous_address: 'aws_ssm_parameter.old' })],
+    'rol IAM': create('aws_iam_role', { name: 'r' }),
+    'security group nuevo': create('aws_security_group', sg),
+    'security group cambia ingress': update('aws_security_group', sg, { ...sg, ingress: [{ from_port: 22 }] }),
+    'tags más un valor desconocido': update('aws_security_group', sg, { ...sg, tags: {} }, { unknown: { ingress: [{ cidr_blocks: true }] } }),
+    SecureString: create('aws_ssm_parameter', { ...ssm, type: 'SecureString' }),
+    'deja de ser SecureString': update('aws_ssm_parameter', { ...ssm, type: 'SecureString' }, ssm),
+    'SSM con overwrite': create('aws_ssm_parameter', { ...ssm, overwrite: true }),
+    'SSM sin nombre conocido': create('aws_ssm_parameter', { type: 'String' }, { unknown: { name: true } }),
+    'SSM de production': create('aws_ssm_parameter', { ...ssm, name: '/acme/production/X' }),
+    'dirección de production': create('aws_cloudwatch_log_group', logs(7), { address: 'module.app["production"].aws_cloudwatch_log_group.x' }),
+    'DNS sin etiqueta de ambiente': create('aws_route53_record', { ...dns, name: 'api.acme.cl' }),
+    'DNS CAA': create('aws_route53_record', { ...dns, type: 'CAA' }),
+    'DNS con allow_overwrite': create('aws_route53_record', { ...dns, allow_overwrite: true }),
+    'alarma con acción de EC2': create('aws_cloudwatch_metric_alarm', { ...alarm, alarm_actions: ['arn:aws:automate:us-east-1:ec2:stop'] }),
+    'alarma que invoca una Lambda': create('aws_cloudwatch_metric_alarm', { ...alarm, ok_actions: ['arn:aws:lambda:us-east-1:1:function:f'] }),
+    'alarma con acciones desconocidas': create('aws_cloudwatch_metric_alarm', { ...alarm, alarm_actions: null }, { unknown: { alarm_actions: true } }),
+    'baja la retención 30→7': update('aws_cloudwatch_log_group', logs(30), logs(7)),
+    'baja la retención sin límite→7': update('aws_cloudwatch_log_group', logs(0), logs(7)),
+  };
+  for (const [name, changes] of Object.entries(cases)) test(name, () => assert.equal(verdict(changes), 'human'));
+
+  test('SNS con política en la configuración', () => {
+    const c = config([res('aws_sns_topic', { expressions: { policy: { constant_value: '{}' } } })]);
+    assert.equal(verdict(create('aws_sns_topic', { name: 't' }, { unknown: { policy: true } }), { configuration: c }), 'human');
+  });
+});
+
+describe('classifyPlan: motivos globales', () => {
+  const ok = create('aws_ssm_parameter', ssm);
+  const nested = (resources) => ({ module_calls: { app: { module: { module_calls: { inner: { module: { resources } } } } } } });
+  const cases = {
+    'provisioner en un módulo anidado': { configuration: config([], { root_module: nested([res('aws_ssm_parameter', { provisioners: [{ type: 'local-exec' }] })]) }) },
+    'data external': { configuration: config([res('external', { mode: 'data' })]) },
+    'data http': { configuration: config([res('http', { mode: 'data' })]) },
+    'otro proveedor': { configuration: config([], { provider_config: { random: { full_name: 'registry.opentofu.org/hashicorp/random' } } }) },
+    'plan incompleto': { complete: false },
+    'cambios diferidos': { deferred_changes: [{}] },
+    'sin configuración': { configuration: undefined },
+  };
+  for (const [name, extra] of Object.entries(cases)) {
+    test(name, () => {
+      const r = classifyPlan(plan(ok, extra));
+      assert.equal(r.verdict, 'human');
+      assert.ok(r.global.length > 0);
+    });
+  }
+});
+
+describe('classifyPlan: forma', () => {
+  test('planes que no se entienden lanzan PlanError', () => {
+    for (const bad of [{ format_version: '2.0' }, { format_version: '1.2', errored: true }, { format_version: '1.2', resource_changes: {} }, {}, null]) {
+      assert.throws(() => classifyPlan(bad), PlanError);
+    }
+  });
+
+  test('cada cambio lleva sus motivos', () => {
+    const r = classifyPlan(plan([...create('aws_ssm_parameter', ssm), ...create('aws_iam_role', { name: 'r' })]));
+    assert.deepEqual(r.changes[0].reasons, []);
+    assert.ok(r.changes[1].reasons.length > 0);
+  });
+});

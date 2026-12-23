@@ -88,6 +88,9 @@ export function evaluateFileTool(toolName, toolInput, ctx = {}) {
   }
   if (READ_TOOLS.has(toolName) || !WRITE_TOOLS.has(toolName)) return combine(findings);
 
+  if (/(^|\/)\.harness\/evidence\//.test(abs)) {
+    return combine([{ decision: 'deny', reason: 'La evidencia de verificación solo la escribe `harness evidence run`.' }]);
+  }
   const change = proposedChange(toolName, toolInput, abs);
   const prot = protectedFileReason(abs);
   if (prot) {

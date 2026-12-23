@@ -1,5 +1,5 @@
 // harness sync: lleva a todos los repos del proyecto los archivos del harness que se copian desde plantillas
-// (merge-bot.yml, intent-approval.yml) y el pin del CLI (`ref: vX.Y.Z` del checkout de claude-harness en cualquier
+// (merge-bot.yml, intent-approval.yml, infra-*.yml) y el pin del CLI (`ref: vX.Y.Z` del checkout de claude-harness en cualquier
 // workflow). Una ronda, un PR por repo; antes se hacía a mano con sed, repo por repo.
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve, basename } from 'node:path';
@@ -16,7 +16,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const PLUGIN = join(here, '..');
 const HELP = `Uso: harness sync [<repo>...] [--version X.Y.Z] [--base develop] [--check | --apply] [--owner <org>] [--skip-tag-check] [--json]
 
-Alinea los repos con la versión del harness: re-renderiza merge-bot.yml e intent-approval.yml desde las plantillas
+Alinea los repos con la versión del harness: re-renderiza merge-bot.yml, intent-approval.yml, infra-apply.yml e
+infra-plan.yml desde las plantillas
 (si el repo ya los tiene) y sube el pin \`ref: vX.Y.Z\` del checkout de claude-harness en el resto de workflows.
 Compara contra origin/<base>, no contra tu árbol de trabajo.
 
@@ -34,6 +35,8 @@ Compara contra origin/<base>, no contra tu árbol de trabajo.
 const MANAGED = [
   { path: '.github/workflows/merge-bot.yml', tpl: 'common/.github/workflows/merge-bot.yml' },
   { path: '.github/workflows/intent-approval.yml', tpl: 'docs/.github/workflows/intent-approval.yml' },
+  { path: '.github/workflows/infra-apply.yml', tpl: 'tofu/.github/workflows/infra-apply.yml' },
+  { path: '.github/workflows/infra-plan.yml', tpl: 'tofu/.github/workflows/infra-plan.yml' },
 ];
 const PIN_RE = /(repository:[^\n]*claude-harness\s*\n\s*ref:\s*)v\d+\.\d+\.\d+/g;
 

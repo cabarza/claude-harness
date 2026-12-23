@@ -1,0 +1,91 @@
+# Apply de infraestructura (§18, §32 S6). Gestionado por `harness sync`: no editar en el repo.
+# Al mergear a develop, `harness plan-gate` clasifica el plan: lo rutinario de staging se aplica solo; lo demás
+# espera a que una persona apruebe el digest de ese plan exacto (el resumen del job trae el comando).
+# Deshabilitado hasta vars.INFRA_ENABLED = true. workflow_dispatch exige que el workflow esté en la rama por defecto.
+# Variables: INFRA_APPLY_ROLE_ARN, INFRA_STATE_BUCKET, AWS_REGION, INFRA_ALLOW_DESTROY (opcional).
+name: infra-apply
+on:
+  push:
+    branches: [develop]
+    paths:
+      - 'infra/**'
+  workflow_dispatch:
+    inputs:
+      aprobar:
+        description: Digest del plan que apruebas (lo entrega el resumen de la corrida detenida)
+        required: false
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: infra-apply
+  cancel-in-progress: false
+jobs:
+  apply:
+    if: vars.INFRA_ENABLED == 'true' && github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: infra
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TF_IN_AUTOMATION: 'true'
+      STATE_BUCKET: ${{ vars.INFRA_STATE_BUCKET }}
+      STATE_REGION: ${{ vars.AWS_REGION }}
+      TF_VAR_github_owner: ${{ github.repository_owner }}
+      TF_VAR_github_owner_id: ${{ github.repository_owner_id }}
+      TF_VAR_state_bucket_name: ${{ vars.INFRA_STATE_BUCKET }}
+      ALLOW_DESTROY: ${{ vars.INFRA_ALLOW_DESTROY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.INFRA_APPLY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Init
+        run: tofu -chdir=infra/tofu/providers/aws init -input=false -backend-config="bucket=${STATE_BUCKET}" -backend-config="region=${STATE_REGION}"
+      - name: Plan guardado
+        run: tofu -chdir=infra/tofu/providers/aws plan -input=false -out=tfplan
+      - name: Publicar el plan y negarse a destruir sin bandera explícita
+        run: |
+          tofu -chdir=infra/tofu/providers/aws show -no-color tfplan | tail -c 60000 >> "$GITHUB_STEP_SUMMARY"
+          deletes="$(tofu -chdir=infra/tofu/providers/aws show -json tfplan | jq '[.resource_changes[]? | select(.change.actions | index("delete"))] | length')"
+          if [ "$deletes" != "0" ] && [ "$ALLOW_DESTROY" != "true" ]; then
+            echo "el plan destruye o reemplaza $deletes recurso(s); define INFRA_ALLOW_DESTROY=true para permitirlo" >&2
+            exit 1
+          fi
+      # El CLI se descarga después del plan, para que nada que corra durante el plan pueda tocarlo.
+      - name: CLI harness (fijado al tag del plugin, §29 P7)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/claude-harness
+          ref: v@@HARNESS_VERSION@@
+          path: .harness-cli
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - run: echo "$GITHUB_WORKSPACE/.harness-cli/plugins/core/bin" >> "$GITHUB_PATH"
+      - name: Clasificar el plan
+        env:
+          APROBAR: ${{ inputs.aprobar }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          tofu -chdir=infra/tofu/providers/aws show -json tfplan > "$RUNNER_TEMP/plan.json"
+          code=0
+          harness plan-gate "$RUNNER_TEMP/plan.json" --approve "${APROBAR:-}" | tee "$RUNNER_TEMP/gate.md" || code=$?
+          cat "$RUNNER_TEMP/gate.md" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$code" = "4" ]; then
+            digest="$(sed -n 's/^digest: //p' "$RUNNER_TEMP/gate.md")"
+            { echo; echo "Para aprobar este plan:"; echo "    gh workflow run infra-apply.yml -R $REPO --ref develop -f aprobar=$digest"; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$code"
+      - name: Apply del plan
+        run: tofu -chdir=infra/tofu/providers/aws apply -input=false tfplan

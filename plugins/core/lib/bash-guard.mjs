@@ -134,7 +134,7 @@ function ghRule({ argv }) {
   if (group === 'release' && !['list', 'view', 'download'].includes(action)) return deny('Los releases los crea release-please (§16).');
   if (group === 'workflow' && ['run', 'enable', 'disable'].includes(action)) return deny('El agente no lanza ni modifica workflows (token sin actions:write, §17).');
   if (group === 'run' && ['rerun', 'cancel', 'delete'].includes(action)) return deny('Relanzar o cancelar jobs lo hace una persona; `/ci-fix` solo lo propone (§26).');
-  if (['secret', 'variable'].includes(group) && action !== 'list') return deny('El agente no lee ni modifica secretos o variables de CI (§11).');
+  if (['secret', 'variable'].includes(group) && action !== 'list') return deny('El agente no lee ni modifica secretos o variables de CI (§11). Las variables no secretas se declaran en deploy/vars.yaml y se cargan con `harness env apply`.');
   if (group === 'auth' && ['token', 'refresh', 'login', 'logout', 'setup-git'].includes(action)) return deny('El agente no gestiona ni expone credenciales de GitHub.');
   if (group === 'repo' && ['delete', 'edit', 'rename', 'archive'].includes(action)) return deny('Configuración del repositorio: la ajusta una persona.');
   if (group === 'ruleset' || (group === 'api' && /rulesets|branches\/[^/]+\/protection/.test(all.join(' ')))) {
@@ -336,6 +336,7 @@ function harnessRule({ argv }, ctx) {
     return deny('Solo el orquestador gestiona los tests bloqueados; un subagente no puede desbloquearlos (§19).');
   }
   if (argv[idx + 1] === 'secrets') return secretsRule(argv.slice(idx + 2));
+  if (argv[idx + 1] === 'env') return envRule(argv.slice(idx + 2));
   if (argv[idx + 1] === 'intent' && argv[idx + 2] === 'approve') return deny('`harness intent approve` lo ejecuta la CI cuando una persona pone el label `intent-approved`; el agente no aprueba su propio intent: solo la persona, con el label (§32 S1).');
   return null;
 }
@@ -346,11 +347,29 @@ function secretsRule(args) {
   if (action === 'set') return deny('`harness secrets set` lo ejecuta una persona en su terminal: el valor de un secreto externo no pasa por el agente (§32). Usa `harness secrets request` para decirle qué falta.');
   if (action === 'generate') {
     if (args.includes('--rotate')) return deny('Rotar un secreto puede romper un ambiente en uso: lo hace una persona (§32).');
-    const i = args.findIndex((a) => a === '--env' || a.startsWith('--env='));
-    const env = i === -1 ? null : (args[i].includes('=') ? args[i].split('=')[1] : args[i + 1]);
-    if (!env || /^prod(uction)?$/.test(env)) return ask('Generar secretos de producción (o de todos los ambientes) requiere tu aprobación (§32).');
+    const envs = envFlags(args);
+    if (!envs.length || envs.some((e) => /^prod(uction)?$/.test(e))) return ask('Generar secretos de producción (o de todos los ambientes) requiere tu aprobación (§32).');
   }
   return null;
+}
+
+// Todos los --env: el CLI toma el último, así que mirar solo el primero dejaría pasar `--env staging --env prod`.
+const envFlags = (args) => args.flatMap((a, i) => (a === '--env' ? [args[i + 1] ?? ''] : a.startsWith('--env=') ? [a.slice(6)] : []));
+
+// `harness env`: variables no secretas desde el manifiesto ya mergeado. Dev y staging sin preguntar.
+function envRule(args) {
+  if (args.find((a) => !a.startsWith('-')) !== 'apply') return null;
+  const envs = envFlags(args);
+  if (!envs.length || envs.some((e) => e !== 'dev' && e !== 'staging')) return ask('Cargar variables de producción o de nivel repo (también las lee prod) requiere tu aprobación.');
+  return null;
+}
+
+// Sustituir los binarios permitiría cargar valores inventados con `harness env`; solo las pruebas lo hacen.
+const BIN_OVERRIDE = /^HARNESS_(GH|TOFU)_BIN$/;
+function binOverrideRule({ argv, env }) {
+  const exported = ['export', 'declare', 'typeset', 'set'].includes(basename(argv[0] ?? '')) && argv.slice(1).some((a) => BIN_OVERRIDE.test(a.split('=')[0]));
+  const inline = Object.keys(env ?? {}).some((k) => BIN_OVERRIDE.test(k)) && argv.some((a) => /(^|\/)harness(\.mjs)?$/.test(a));
+  return exported || inline ? deny('`HARNESS_GH_BIN` y `HARNESS_TOFU_BIN` son solo para las pruebas del harness.') : null;
 }
 
 // ---------- labels de aprobación (los pone una persona) ----------
@@ -397,4 +416,4 @@ export function pipeToShell(command) {
   return /\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(ba|z|da)?sh\b/.test(command);
 }
 
-const RULES = [gitRule, ghRule, otherCiRule, infraRule, dbRule, fileRule, testRule, pnpmRule, harnessRule, approvalLabelRule];
+const RULES = [gitRule, ghRule, otherCiRule, infraRule, dbRule, fileRule, testRule, pnpmRule, harnessRule, binOverrideRule, approvalLabelRule];

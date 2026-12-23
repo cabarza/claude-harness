@@ -300,3 +300,40 @@ Todo lo de esta sección salió de errores reales del piloto: cada requisito se 
 - Un workflow se valida con `actionlint`, no solo como YAML: el YAML válido no implica expresiones válidas.
 - Una regla del gate se prueba con `harness merge-gate` en local contra un PR real (o su molde en `tests/fixtures`), no solo contra el hub de prueba.
 - Un worktree nace sin `node_modules`: los hooks locales no corren y la verificación real es la CI. `harness sync` lo avisa; en el resto de casos agrega los archivos por nombre y no uses `git add -A` ni `git worktree remove --force` (el guard pide confirmación).
+
+## 15. Variables de entorno (`harness env`)
+Las variables no secretas de cada ambiente se declaran una vez en `deploy/vars.yaml`, en el repo de infra, y las carga el agente. No se escriben scripts sueltos ni se usa `gh variable set`. Los secretos siguen en `harness secrets`.
+
+```yaml
+tofu_dir: infra/tofu/providers/aws
+backend: { bucket: mi-bucket-de-estado, region: us-east-1 }
+vars:
+  - name: DEPLOY_INSTANCE_ID
+    repos: [mi-api, mi-esquema]
+    env: staging
+    output: app_instances.staging.instance_id
+    description: Instancia donde se despliega
+  - name: APP_BASE_URL
+    repos: [mi-api]
+    env: staging
+    file: deploy/envs/staging.env
+    output: web_sites.staging.site_url
+  - name: AWS_REGION
+    repos: [mi-api]
+    env: all
+    value: us-east-1
+```
+
+| Paso | Quién |
+|---|---|
+| Declarar la variable en `deploy/vars.yaml`, correr `harness env docs` y abrir el PR | Agente |
+| `aws sso login` cuando la sesión venció | Persona |
+| `harness env status` para ver qué falta o difiere | Agente |
+| `harness env apply --env staging` (o `dev`) después del merge a `develop` | Agente, sin preguntar |
+| `harness env apply` con `prod`, `all` o sin `--env` | Agente, con tu aprobación |
+| Subir por PR los `deploy/envs/*.env` que `apply` modificó | Agente |
+
+- `dev`, `staging` y `prod` se guardan en el environment de GitHub (`prod` es `production`), que debe existir; `all` queda a nivel de repo y también lo lee prod. Una variable de environment sustituye a la de repo con el mismo nombre; `apply` no borra la antigua.
+- `apply` usa el manifiesto y el `backend.tf` de `origin/develop`: un cambio local no se carga.
+- No puede tocar `MERGE_BOT_*`, `INFRA_*`, `DEPLOY_ENABLED`, `HUB_REPO`, `*_APP_CLIENT_ID` ni `HARNESS_*`, y rechaza secretos y outputs `sensitive`.
+- Los repos se buscan en `project.repos` del perfil, o en `--repos-dir`.

@@ -30,7 +30,8 @@ Se construye **una vez** y se promueve **el mismo digest** de dev a prod. La ló
 9. **IaC con OpenTofu** (Terraform no: BSL). `infra/tofu/modules/` agnóstico + `infra/tofu/providers/<nube>/`. `tofu plan` lo comenta `infra-plan.yml`; `tofu apply` lo corre solo una persona (`task infra:bootstrap` o `infra-apply.yml`). Hook deny para `tofu apply|destroy|import`.
 10. **Portabilidad:** AWS puede no ser la nube final. Nada específico de AWS fuera de `infra/tofu/`, `deploy/targets/aws-*` y los pasos de credenciales y registry de `cd-*.yml`; el despliegue es `task deploy:run ENV=… LOCK=…` con `TARGET` en `deploy/deploy.env`. Cambiar de nube = provider + target nuevos + `crane copy` de los digests.
 11. **TLS e ingreso con Caddy en el host** (reverse proxy hacia los puertos internos de compose); el back no expone su puerto a internet.
-12. El agente no hace `docker|podman push`, `crane copy`, `cosign sign` ni `aws` mutante: todo eso es de la CI (hook `bash-guard`).
+12. **Variables no secretas: `harness env`** (`deploy/vars.yaml` en el repo de infra; `status`, `apply`, `docs`). Tras aplicar infra, corre `harness env status` y `harness env apply --env staging`; no escribas scripts sueltos ni uses `gh variable set` (GUIA §15).
+13. El agente no hace `docker|podman push`, `crane copy`, `cosign sign` ni `aws` mutante: todo eso es de la CI (hook `bash-guard`).
 
 ## Patrón
 `deploy/targets/aws-ec2-ssm/compose.yaml` de la API (la plantilla `nest`). `host.sh` exporta `IMAGE` (registry@digest del lock), `SECRETS_FILE` y `NETWORK` (red compartida del proyecto):

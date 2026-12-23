@@ -29,7 +29,14 @@ if (a[1] === 'describe-parameters') {
   const name = a[a.indexOf('--parameter-filters') + 1].split('Values=')[1];
   console.log(JSON.stringify({ Parameters: name in db ? [{ Name: name }] : [] }));
 } else if (a[1] === 'put-parameter') {
-  const body = JSON.parse(fs.readFileSync(0, 'utf8'));
+  // Como AWS CLI v2: lee la ruta de --cli-input-json dos veces, así que un socket o una tubería no sirven.
+  const file = a[a.indexOf('--cli-input-json') + 1].replace('file://', '');
+  const st = fs.statSync(file);
+  if (!st.isFile() || (st.mode & 0o077) !== 0) { console.error('Unable to load paramfile: se exige un archivo regular privado'); process.exit(252); }
+  fs.readFileSync(file, 'utf8');
+  const body = JSON.parse(fs.readFileSync(file, 'utf8'));
+  fs.appendFileSync(${JSON.stringify(join(root, 'files.log'))}, file + '\\n');
+  if (process.env.FAKE_AWS_FAIL) { console.error('AccessDenied'); process.exit(254); }
   if (body.Name in db && !body.Overwrite) { console.error('ParameterAlreadyExists'); process.exit(254); }
   db[body.Name] = { value: body.Value, type: body.Type, key: body.KeyId };
   fs.writeFileSync(${JSON.stringify(store)}, JSON.stringify(db));
@@ -76,6 +83,14 @@ describe('harness secrets', () => {
     const lines = readFileSync(calls, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     const v = Object.values(db())[0].value;
     assert.ok(lines.every((a) => !a.join(' ').includes(v)));
+  });
+  test('el archivo temporal con el valor se borra, también si aws falla', async () => {
+    const f = fakeCtx(repo, { ...env, FAKE_AWS_FAIL: '1' });
+    f.ctx.readSecret = async () => 'otro-valor';
+    assert.equal(await run(['set', 'MP_TOKEN', '--env', 'staging', '--repo', 'tienda-api'], f.ctx), 1);
+    const files = readFileSync(join(root, 'files.log'), 'utf8').trim().split('\n');
+    assert.ok(files.length >= 3);
+    assert.ok(files.every((p) => !existsSync(p)));
   });
   test('set guarda el valor de una persona, sin imprimirlo', async () => {
     const r = await exec(['set', 'MP_TOKEN', '--env', 'staging'], { readSecret: async () => 'tok-super-secreto\n' });

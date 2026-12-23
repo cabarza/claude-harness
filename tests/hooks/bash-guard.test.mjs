@@ -255,3 +255,25 @@ describe('higiene de git del agente', () => {
   test('allow: git worktree remove sin --force', () => assert.equal(decision('git worktree remove /tmp/wt'), null));
   test('allow: git worktree add', () => assert.equal(decision('git worktree add -b x /tmp/wt origin/develop'), null));
 });
+
+describe('bash-guard: harness env', () => {
+  const d = (c) => evaluateBash(c, { currentBranch: 'feature/X-1-a', protectedBranches: ['main', 'develop'] }).decision;
+  test('apply en dev o staging pasa; prod, all o sin ambiente pide confirmación', () => {
+    assert.equal(d('harness env apply --env staging'), null);
+    assert.equal(d('AWS_PROFILE=acme harness env apply --env=dev'), null);
+    for (const c of ['harness env apply', 'harness env apply --env prod', 'harness env apply --env all', 'harness env apply --env staging --env prod', 'harness env apply --env=staging --env=all']) assert.equal(d(c), 'ask', c);
+  });
+  test('status y docs pasan', () => {
+    assert.equal(d('harness env status'), null);
+    assert.equal(d('harness env docs --check'), null);
+  });
+  test('no se sustituyen gh ni tofu', () => {
+    assert.equal(d('HARNESS_TOFU_BIN=./x harness env apply --env staging'), 'deny');
+    assert.equal(d('HARNESS_GH_BIN=./x harness env status'), 'deny');
+    assert.equal(d('export HARNESS_TOFU_BIN=./x'), 'deny');
+  });
+  test('secrets generate mira todos los --env', () => {
+    assert.equal(d('harness secrets generate --env staging --env prod'), 'ask');
+  });
+  test('gh variable set directo sigue prohibido', () => assert.equal(d('gh variable set X --body 1'), 'deny'));
+});

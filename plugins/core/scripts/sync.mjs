@@ -56,9 +56,13 @@ export function plan({ cwd, ref, version }) {
 
 /** owner/nombre a partir del remoto origin (https o ssh de github.com). */
 export function originSlug(cwd) {
-  const url = (git(['remote', 'get-url', 'origin'], { cwd, allowFail: true }) ?? '').trim();
-  const m = /github\.com[:/]([^/\s]+)\/([^/\s]+?)(?:\.git)?$/.exec(url);
-  return m ? { owner: m[1], name: m[2] } : null;
+  // La URL resuelta (con insteadOf) y, si no es de GitHub (mirror local), la declarada en la configuración.
+  for (const args of [['remote', 'get-url', 'origin'], ['config', '--get', 'remote.origin.url']]) {
+    const url = (git(args, { cwd, allowFail: true }) ?? '').trim();
+    const m = /github\.com[:/]([^/\s]+)\/([^/\s]+?)(?:\.git)?$/.exec(url);
+    if (m) return { owner: m[1], name: m[2] };
+  }
+  return null;
 }
 
 const gh = (ctx, args, opts = {}) => spawnSync(ctx.env.HARNESS_GH_BIN || 'gh', args, { encoding: 'utf8', cwd: opts.cwd });

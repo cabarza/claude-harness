@@ -8,6 +8,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { run } from '../../plugins/core/scripts/merge-gate.mjs';
 import { run as intent } from '../../plugins/core/scripts/intent.mjs';
+import { codeHash, evidencePath } from '../../plugins/core/lib/evidence.mjs';
 import { tmpRepo } from '../helpers/tmp-repo.mjs';
 import { fakeCtx } from '../helpers/fake-ctx.mjs';
 
@@ -43,6 +44,10 @@ function junit(dir, ids) {
   writeFileSync(join(dir, 'reports', 'junit.xml'), `<testsuite>${ids.map((i) => `<testcase classname="auth" name="${i} ok"/>`).join('')}</testsuite>`);
 }
 async function gate(r, hubDir, head, base, extra = []) {
+  if (head.includes('--')) {
+    r.write(evidencePath(head), JSON.stringify({ version: 1, hash: codeHash(r.dir), at: '2026-01-01T00:00:00Z', testcases: [] }));
+    r.run('add', evidencePath(head)); r.run('commit', '-q', '-m', 'chore: evidencia');
+  } else extra = [...extra, '--ci-ran'];
   const f = fakeCtx(r.dir, {});
   const code = await run(['--head-ref', head, '--base-ref', base, '--checks', 'green', '--json', '--hub', hubDir, ...extra], f.ctx);
   return { code, ...JSON.parse(f.stdout || '{}'), err: f.stderr };

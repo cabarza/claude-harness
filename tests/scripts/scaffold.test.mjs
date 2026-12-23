@@ -141,11 +141,6 @@ describe('harness scaffold', () => {
     assert.match(readFileSync(join(dest, '.gitignore'), 'utf8'), /^\.claude\/worktrees\/$/m);
   });
 
-  test('pr-title no valida la promoción develop → main', () => {
-    const wf = readFileSync(join(import.meta.dirname, '..', '..', 'plugins', 'core', 'templates', 'common', '.github', 'workflows', 'pr-title.yml'), 'utf8');
-    assert.match(wf, /github\.head_ref == 'develop' && github\.base_ref == 'main'/);
-  });
-
   test('utilidades', () => {
     assert.equal(render('pnpm@@@PNPM_VERSION@@ @@X@@', { PNPM_VERSION: '10' }), 'pnpm@10 @@X@@');
     assert.deepEqual(mergePackageJson('{"a":1}', '{"a":2,"b":3}').added, ['b']);

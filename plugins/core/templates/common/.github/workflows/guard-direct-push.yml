@@ -1,8 +1,10 @@
 # Control detectivo (§28 U3): sin protección de ramas en GitHub Free, detecta pushes directos a main/develop.
+# Una vez al día (no en cada push) para no gastar minutos. Gestionado por `harness sync`: no editar en el repo.
 name: guard-direct-push
 on:
-  push:
-    branches: [main, develop]
+  schedule:
+    - cron: '17 11 * * *'
+  workflow_dispatch:
 permissions:
   contents: read
   pull-requests: read
@@ -10,26 +12,38 @@ permissions:
 jobs:
   detect:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const { owner, repo } = context.repo;
-            const commits = context.payload.commits ?? [];
+            // 48 h: el cron de GitHub puede atrasarse; lo ya avisado no se repite.
+            const since = new Date(Date.now() - 48 * 3600 * 1000).toISOString();
+            const issues = await github.paginate(github.rest.issues.listForRepo, { owner, repo, state: 'open', labels: 'guard-direct-push', per_page: 100 });
+            const known = issues.map((i) => i.body ?? '').join('\n');
             const orphans = [];
-            for (const c of commits) {
-              const { data: prs } = await github.rest.repos.listPullRequestsAssociatedWithCommit({ owner, repo, commit_sha: c.id });
-              const merged = prs.some((p) => p.merged_at);
-              // Los commits de release-please llegan por su propio PR; los de merge de PR también.
-              if (!merged) orphans.push(`${c.id.slice(0, 7)} ${c.message.split('\n')[0]} (${c.author?.username ?? c.author?.name})`);
+            for (const branch of ['develop', 'main']) {
+              let commits = [];
+              try {
+                commits = await github.paginate(github.rest.repos.listCommits, { owner, repo, sha: branch, since, per_page: 100 });
+              } catch (e) {
+                if (e.status !== 404) throw e;
+              }
+              for (const c of commits) {
+                const short = c.sha.slice(0, 7);
+                if (known.includes(short)) continue;
+                const { data: prs } = await github.rest.repos.listPullRequestsAssociatedWithCommit({ owner, repo, commit_sha: c.sha });
+                // Los commits de release-please llegan por su propio PR; los de merge de PR también.
+                if (!prs.some((p) => p.merged_at)) orphans.push(`${short} ${c.commit.message.split('\n')[0]} (${c.author?.login ?? c.commit.author?.name}, ${branch})`);
+              }
             }
             if (orphans.length) {
-              const ref = context.ref.replace('refs/heads/', '');
               await github.rest.issues.create({
                 owner, repo,
-                title: `Push directo a ${ref} sin PR`,
-                body: `Se detectaron commits en \`${ref}\` sin un PR mergeado asociado:\n\n${orphans.map((o) => `- ${o}`).join('\n')}\n\nRevisa y, si corresponde, revierte por PR.`,
+                title: `Push directo sin PR (${orphans.length})`,
+                body: `Se detectaron commits sin un PR mergeado asociado:\n\n${orphans.map((o) => `- ${o}`).join('\n')}\n\nRevisa y, si corresponde, revierte por PR.`,
                 labels: ['guard-direct-push'],
               });
-              core.setFailed(`Commits sin PR en ${ref}: ${orphans.length}`);
+              core.setFailed(`Commits sin PR: ${orphans.length}`);
             }

@@ -12,7 +12,9 @@ permissions:
   contents: read
 jobs:
   comment:
-    if: github.event.pull_request.merged == true
+    # Lo que mergea el merge bot ya lo comenta él: así no se gasta un minuto más por PR.
+    if: >-
+      github.event.pull_request.merged == true && (github.event.pull_request.merged_by.type != 'Bot' || startsWith(github.event.pull_request.title, 'docs(spec): archiva '))
     runs-on: ubuntu-latest
     env:
       JIRA_BASE_URL: ${{ secrets.JIRA_BASE_URL }}

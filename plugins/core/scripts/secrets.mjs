@@ -2,7 +2,8 @@
 // El agente nunca ve un valor: `generate` crea el secreto y lo escribe directo en SSM (SecureString);
 // `set` lo ingresa una persona por un prompt de terminal sin eco; `status` y `request` solo
 // consultan que exista, nunca lo descifran.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -62,10 +63,10 @@ export const ssmPath = ({ slug, env, repo, name }) => `/${slug}/${env}/${repo}/$
 const kmsAlias = (slug, env) => `alias/${slug}-${env}`;
 
 /** Binario de aws con región y perfil del entorno. Las pruebas lo reemplazan con HARNESS_AWS_BIN. */
-function awsCall(args, { env, input, region }) {
+function awsCall(args, { env, region }) {
   const bin = env.HARNESS_AWS_BIN || 'aws';
   const full = [...args, ...(region ? ['--region', region] : []), '--output', 'json'];
-  const r = spawnSync(bin, full, { encoding: 'utf8', input, env: { ...process.env, ...env }, maxBuffer: 8 * 1024 * 1024 });
+  const r = spawnSync(bin, full, { encoding: 'utf8', env: { ...process.env, ...env }, maxBuffer: 8 * 1024 * 1024 });
   return { code: r.status ?? 1, stdout: r.stdout ?? '', stderr: r.stderr ?? '', error: r.error };
 }
 
@@ -77,10 +78,22 @@ export function exists(path, opts) {
   try { return (JSON.parse(r.stdout).Parameters ?? []).length > 0; } catch { throw new Error('Respuesta de aws no interpretable.'); }
 }
 
-/** Escribe el valor por stdin (--cli-input-json): nunca viaja por argv ni queda en el historial. */
+/**
+ * Escribe el valor vía --cli-input-json: nunca viaja por argv ni queda en el historial. Tiene que ser un archivo
+ * regular: AWS CLI lo lee dos veces, así que /dev/stdin falla (socket de Node: ENXIO; tubería: JSON vacío).
+ * Va en un directorio 0700 (en memoria si hay XDG_RUNTIME_DIR) y se borra siempre.
+ */
 function put({ path, value, key, overwrite }, opts) {
   const body = JSON.stringify({ Name: path, Value: value, Type: 'SecureString', KeyId: key, Overwrite: overwrite, Description: 'Gestionado por harness secrets' });
-  const r = awsCall(['ssm', 'put-parameter', '--cli-input-json', 'file:///dev/stdin'], { ...opts, input: body });
+  const dir = mkdtempSync(join(opts.env.XDG_RUNTIME_DIR || tmpdir(), 'harness-secret-'));
+  let r;
+  try {
+    const file = join(dir, 'input.json');
+    writeFileSync(file, body, { mode: 0o600, flag: 'wx' });
+    r = awsCall(['ssm', 'put-parameter', '--cli-input-json', `file://${file}`], opts);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
   if (r.error) throw new Error(`No se pudo ejecutar aws: ${r.error.message}`);
   if (r.code !== 0) throw new Error(`aws ssm put-parameter falló: ${redact(r.stderr).split(value).join('***').trim().slice(0, 300)}`);
 }

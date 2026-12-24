@@ -69,7 +69,7 @@ Las tareas son los PR hijos (esquema, contrato, api, app), de su primer commit a
 
 Las sesiones en paralelo pueden solaparse: las esperas no se restan de la duración del cambio.
 
-**GitHub.** PR verde: de la apertura del PR padre a su primer estado con todos los checks en verde. Merges: bot (autor
+**GitHub.** PR verde: de la apertura del PR padre a la primera corrida de `ci` correcta (GitHub no guarda la historia del estado de los checks). Merges: bot (autor
 App) o persona. No se distingue lo que hizo el agente con la cuenta de la persona, y el reporte lo advierte.
 Despliegues: solo jobs de staging; correctos sobre el total sin contar saltados ni cancelados.
 

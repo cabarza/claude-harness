@@ -56,3 +56,7 @@ test('readSessions lee solo las raíces dadas e incluye subagentes', () => {
     assert.equal(r.lines, 2);
   } finally { rmSync(config, { recursive: true, force: true }); }
 });
+test('el encargo de un subagente sin origin no cuenta como sesión antigua', () => {
+  const r = parseSession(jsonl([{ type: 'user', uuid: 'u', timestamp: at(0), message: { content: 'haz esto' } }]), { key: 'PROJ', session: 's', subagent: true });
+  assert.equal(r.noOrigin, false);
+});

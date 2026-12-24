@@ -76,12 +76,22 @@ test('--since y --change filtran', () => {
   assert.equal(buildReport({ ...fixture(), change: 'PROJ-2' }).changes.length, 0);
 });
 
+test('lo que solo aparece en sesiones, sin PR, se resume en una línea', () => {
+  const f = fixture();
+  f.usage.push(usage('z', 7000, { change: 'PROJ-9' }));
+  const report = buildReport(f);
+  assert.equal(report.changes.length, 2);
+  const text = renderText(report);
+  assert.match(text, /Solo en sesiones, sin PR: PROJ-9 \(salida 7k\)/);
+  assert.doesNotMatch(text, /^PROJ-9/m);
+});
+
 function setup() {
   const base = mkdtempSync(join(tmpdir(), 'metrics-cli-'));
   const repo = tmpRepo({ files: { '.harness/client.yaml': 'repo:\n  role: api\n' } });
   repo.run('remote', 'add', 'origin', 'https://github.com/o/api.git');
   const gh = join(base, 'gh');
-  writeFileSync(gh, '#!/bin/sh\necho "[]"\n');
+  writeFileSync(gh, '#!/bin/sh\n[ "$1" = api ] || echo "[]"\n');
   chmodSync(gh, 0o755);
   const put = (root, id, key) => {
     const dir = join(base, 'projects', projectSlug(root));

@@ -77,7 +77,7 @@ export function parseSession(text, { key, session, subagent }) {
       lastAssistant = null;
     }
   }
-  return { usage: [...usage.values()], waits, bad, lines, noOrigin: userText > 0 && withOrigin === 0 };
+  return { usage: [...usage.values()], waits, bad, lines, noOrigin: !subagent && userText > 0 && withOrigin === 0 };
 }
 
 export function readSessions(configDir, roots, key) {

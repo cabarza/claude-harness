@@ -32,8 +32,8 @@ const fakeGh = (args) => {
       ? { commits: [{ authoredDate: '2026-01-01T09:30:00Z' }, { authoredDate: '2026-01-01T09:00:00Z' }], comments: [] }
       : { commits: [], comments: [{ body: '<!-- merge-bot -->\n- ✘ **escenarios:** falta' }, { body: '<!-- merge-bot -->\n- ✔ **escenarios:** 2 en verde' }] });
   }
+  if (args[0] === 'api' && args[1].includes('/actions/runs')) return ok(runs.map((r) => JSON.stringify(r)).join('\n'));
   if (args[0] === 'api') return ok('2026-01-01T10:10:00Z\n2026-01-01T10:50:00Z\n');
-  if (args[0] === 'run' && args[1] === 'list') return ok(runs);
   if (args[0] === 'run' && args[1] === 'view') return ok({ jobs: jobs[args[2]] ?? [] });
   return { status: 1, stdout: '', stderr: 'no esperado' };
 };
@@ -69,6 +69,16 @@ test('una llamada fallida queda en errors', () => {
 });
 test('llegar al límite de 1000 queda en errors', () => {
   const many = Array.from({ length: 1000 }, (_, i) => pr(i, 'chore/x', 'develop'));
-  const r = collectRepo((a) => ok(a[0] === 'pr' ? many : []), 'o/api', { key: 'PROJ', role: 'api' });
+  const r = collectRepo((a) => ok(a[0] === 'pr' ? many : ''), 'o/api', { key: 'PROJ', role: 'api' });
   assert.match(r.errors[0], /1000/);
+});
+test('las corridas se piden por la API REST: `gh run list` no expone attempt en todas las versiones', () => {
+  calls.length = 0;
+  collect();
+  assert.equal(calls.some((c) => c.startsWith('run list')), false);
+  assert.ok(calls.some((c) => c.startsWith('api repos/o/api/actions/runs') && c.includes('run_attempt')));
+});
+test('el error de gh se resume en una línea', () => {
+  const r = collectRepo(() => ({ status: 1, stdout: '', stderr: 'campo desconocido\nuno\ndos' }), 'o/api', { key: 'PROJ', role: 'api' });
+  assert.doesNotMatch(r.errors[0], /uno/);
 });

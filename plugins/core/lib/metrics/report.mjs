@@ -37,7 +37,7 @@ function changeReport(id, { usage, waits, prs, incomplete }) {
   const byModel = {};
   for (const u of used) (byModel[u.model] ??= []).push(u);
   return {
-    id, start, end, durationMs: ms(start, end), incomplete,
+    id, start, end, durationMs: ms(start, end), incomplete, hasPr: mine.length > 0,
     tasks: children.map((c) => ({ part: c.part, ms: ms(c.firstCommitAt, c.mergedAt) })),
     intentWaitMs: approved ? ms(approved.createdAt, approved.intentApprovedAt) : null,
     turnWait: own.length ? { medianMs: median(present), totalMs: sum(present), count: present.length, absences: own.length - present.length } : null,
@@ -120,7 +120,7 @@ function num(value) {
 export function renderText(report) {
   const out = [];
   const row = (label, value) => out.push(`  ${label.padEnd(26)}${value}`);
-  for (const c of report.changes) {
+  for (const c of report.changes.filter((x) => x.hasPr)) {
     out.push(`${c.id}${c.incomplete ? '   (incompleto: falló GitHub)' : ''}`);
     row('Duración total', c.durationMs === null ? (c.end ? 'sin datos' : 'abierto') : time(c.durationMs));
     if (c.tasks.length) row('Tareas', c.tasks.map((t) => `${t.part} ${time(t.ms)}`).join(' · '));
@@ -135,6 +135,9 @@ export function renderText(report) {
     out.push('');
   }
   if (!report.changes.length) out.push('Sin cambios en el período.', '');
+  const loose = report.changes.filter((c) => !c.hasPr && c.tokens)
+    .map((c) => `${c.id} (salida ${num(c.tokens.main.output + c.tokens.subagent.output)})`);
+  if (loose.length) out.push(`Solo en sesiones, sin PR: ${loose.join(', ')}`, '');
   out.push(`Sin atribuir: ${report.unattributedPct === null ? 'sin datos' : `${report.unattributedPct} % de los tokens de salida`}`, '', 'Métricas (§23)');
   for (const m of report.metrics) out.push(`  ${m.state.padEnd(10)}${m.id.padEnd(18)}${m.value} — ${m.detail}`);
   out.push('', 'Avisos', ...report.warnings.map((w) => `  - ${w}`));

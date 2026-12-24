@@ -14,7 +14,7 @@ export function collectRepo(gh, slug, { key, role, intent = role === 'specs' }) 
   const call = (args) => {
     const r = gh(args);
     if (r.status === 0) return r.stdout;
-    errors.push(`gh ${args.slice(0, 2).join(' ')} (${slug}): ${String(r.stderr || r.error?.message || r.status).trim()}`);
+    errors.push(`gh ${args.slice(0, 2).join(' ')} (${slug}): ${String(r.stderr || r.error?.message || r.status).trim().split('\n')[0]}`);
     return null;
   };
   const json = (args, fallback) => {
@@ -56,7 +56,13 @@ export function collectRepo(gh, slug, { key, role, intent = role === 'specs' }) 
 
   const ci = [];
   const deploys = [];
-  const runs = list(['run', 'list', '--json', 'databaseId,workflowName,conclusion,event,headBranch,attempt,createdAt,updatedAt']);
+  // Por la API REST: `gh run list --json` no expone `attempt` en todas las versiones.
+  const out = call(['api', `repos/${slug}/actions/runs?per_page=100`, '--paginate', '--jq',
+    '.workflow_runs[] | {databaseId: .id, workflowName: .name, conclusion, event, headBranch: .head_branch, attempt: .run_attempt, createdAt: .created_at, updatedAt: .updated_at}']);
+  let runs = [];
+  try { runs = (out ?? '').split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l)); } catch {
+    errors.push(`gh api actions/runs (${slug}): respuesta ilegible.`);
+  }
   for (const run of runs) {
     if (run.workflowName === 'ci') {
       ci.push({ repo: slug, branch: run.headBranch, event: run.event, conclusion: run.conclusion, attempt: run.attempt ?? 1, updatedAt: run.updatedAt });

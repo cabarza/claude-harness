@@ -1,0 +1,40 @@
+import { test, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, statSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ledgerDir, mergeLedger, addEscape, readEscapes } from '../../plugins/core/lib/metrics/ledger.mjs';
+
+let base, dir;
+beforeEach(() => { base = mkdtempSync(join(tmpdir(), 'ledger-')); dir = ledgerDir({ CLAUDE_CONFIG_DIR: base }, 'acme'); });
+afterEach(() => rmSync(base, { recursive: true, force: true }));
+
+const u = (id, output, change = null) => ({ id, session: 's', ts: '2026-01-01T00:00:00Z', model: 'x', subagent: false, change, input: 0, output, cacheRead: 0, cacheWrite: 0 });
+
+test('el directorio cuelga del config dir y del cliente, sin salirse', () => {
+  assert.equal(dir, join(base, 'harness', 'metrics', 'acme'));
+  assert.equal(ledgerDir({ CLAUDE_CONFIG_DIR: base }, '../x'), join(base, 'harness', 'metrics', '.._x'));
+});
+test('acumula sin duplicar y conserva lo que ya no está en las sesiones', () => {
+  mergeLedger(dir, { usage: [u('a', 3, 'PROJ-1'), u('b', 1)], waits: [] });
+  const all = mergeLedger(dir, { usage: [u('a', 7)], waits: [] });
+  assert.deepEqual(all.usage.map((x) => [x.id, x.output, x.change]), [['a', 7, 'PROJ-1'], ['b', 1, null]]);
+});
+test('permisos 0600 y 0700', () => {
+  mergeLedger(dir, { usage: [u('a', 1)], waits: [] });
+  assert.equal(statSync(join(dir, 'usage.jsonl')).mode & 0o777, 0o600);
+  assert.equal(statSync(dir).mode & 0o777, 0o700);
+});
+test('una línea dañada del registro no detiene la lectura ni se borra en silencio', () => {
+  mergeLedger(dir, { usage: [u('a', 1)], waits: [] });
+  const file = join(dir, 'usage.jsonl');
+  writeFileSync(file, `${readFileSync(file, 'utf8')}{roto\n`);
+  assert.equal(mergeLedger(dir, { usage: [u('b', 1)], waits: [] }).usage.length, 2);
+  assert.match(readFileSync(`${file}.bad`, 'utf8'), /roto/);
+});
+test('escapes', () => {
+  addEscape(dir, { kind: 'pii', note: 'n', change: 'PROJ-1' });
+  assert.equal(readEscapes(dir)[0].kind, 'pii');
+  assert.throws(() => addEscape(dir, { kind: 'otro', note: 'n' }), /secreto\|pii/);
+  assert.throws(() => addEscape(dir, { kind: 'pii', note: ' ' }), /--note/);
+});

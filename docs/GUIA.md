@@ -289,6 +289,8 @@ Todo lo de esta sección salió de errores reales del piloto: cada requisito se 
 4. Verifica con `harness doctor merge-bot --repo <owner>/<repo>`: dice qué falta y el comando que lo arregla. Los permisos de la App no se pueden consultar desde el CLI; si la última corrida falló por eso, el diagnóstico lo reconoce.
 5. Prueba con un PR real: `gh workflow run merge-bot.yml -R <owner>/<repo> --ref <rama por defecto> -f pr=<n>`. Con el bot apagado la corrida manual falla con el motivo; con el bot encendido el veredicto queda en el comentario del PR y en el resumen de la corrida.
 
+El bot evalúa cuando termina `ci`, `image`, `web` o `infra-plan`. Si un repo tiene otro workflow de PR que termine después, el PR queda en «esperando checks»: lánzalo con el comando del paso 5. Una falla antigua no bloquea si el mismo check pasó después en otra corrida del mismo commit.
+
 ### Cambiar el harness y propagarlo (orden fijo)
 1. Cambia la plantilla o el CLI **y agrupa** lo que tengas pendiente: un release por tanda, no uno por hallazgo.
 2. `npm test` (incluye `actionlint` sobre todas las plantillas renderizadas y los casos reales del gate). La CI del harness lo repite.
@@ -406,3 +408,30 @@ harness e2e report --change PBK-126-crear-olla-en-borrador  # tabla para el cuer
 - Si falla, las trazas quedan en la carpeta que indica el mensaje, durante 7 días. `--keep` deja el ambiente arriba para depurar.
 
 Riesgo aceptado: la evidencia la produce la misma máquina donde trabaja el agente.
+
+## 19. Métricas (`harness metrics`)
+```bash
+harness metrics <repos…> --key <KEY> --sessions <raíz>   # o sin argumentos, con un perfil activo
+harness metrics --change <KEY>-<n> --json     # un cambio, para procesar
+harness metrics escape add --kind defecto --change <KEY>-<n> --note "qué escapó"
+```
+
+Solo lee GitHub y las sesiones locales de Claude Code. Tarda algunos minutos: consulta cada PR de cada cambio.
+
+**Qué significa cada tiempo**
+- *Duración total*: de la primera actividad (sesión o PR) al último PR padre mergeado. Una mención temprana del ticket (al revisar el backlog, por ejemplo) la alarga.
+- *Aprobación del intent*: de la apertura del PR de la propuesta al label `intent-approved`.
+- *Esperando tu respuesta*: del fin del turno del agente a tu mensaje siguiente, más las preguntas. Las esperas de más de 4 h cuentan como ausencia. Con sesiones en paralelo se solapan.
+- *PR verde*: de la apertura del PR padre a la primera corrida de `ci` correcta.
+
+**Registro y retención.** Lo leído de las sesiones se acumula en `<config>/harness/metrics/<cliente>/` (ids, fechas y contadores; sin texto). Claude Code borra las sesiones a los 30 días: corre el comando al menos una vez al mes o sube `cleanupPeriodDays` en `settings.json`.
+
+**Límites**
+- Sin perfil solo se leen las sesiones de los repos: si trabajas desde la carpeta que los agrupa, pásala con `--sessions`.
+- Un cambio anterior a las sesiones conservadas sale como «parcial». No se detectan huecos intermedios ni sesiones hechas en otro equipo.
+- Con sesiones antiguas sin marca de mensaje humano, la espera del cambio sale «sin datos».
+- La atribución a un cambio se deduce de las menciones a `<KEY>-<n>`; revisa el porcentaje «sin atribuir».
+- *spec-coverage* usa el veredicto del merge bot: un PR que mergeó una persona con el veredicto en contra cuenta como no cubierto.
+- *deploys* mide jobs de staging correctos, no rollbacks.
+- Los merges que el agente hace con tu cuenta se cuentan como persona.
+- Sin datos: falsos positivos de hooks, eficiencia del fan-out y líneas base.

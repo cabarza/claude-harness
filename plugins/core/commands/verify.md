@@ -11,6 +11,6 @@ Verifica el cambio del repo actual solo con herramientas deterministas. No gaste
    - El ticket sale de la rama actual.
    - Si el perfil tiene repo `specs`, se usa automáticamente (`harness project specs`); `--specs` lo sobrescribe.
 4. **Convenciones del repo.** Ejecuta `harness branch-check`. Si el repo tiene README, ejecuta también `harness readme-check`.
-5. **E2E (solo con `--e2e`).** Ejecuta `task e2e`. Levanta el ambiente efímero `compose.e2e.yaml` y bájalo al terminar. Las E2E **nunca** corren en hooks.
+5. **E2E (solo con `--e2e`).** Si el front tiene `e2e/` y `compose.e2e.yaml`, ejecuta `harness e2e run --change <TICKET>-<slug>` (levanta la aplicación completa y la destruye al terminar); si no, `task e2e`. Las E2E **nunca** corren en hooks.
 
 Reporta una tabla con el check, su resultado y, si falló, las primeras líneas relevantes. Si algo falla, propone la corrección mínima. No desactives ni debilites tests para que pasen.

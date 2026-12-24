@@ -25,3 +25,14 @@ export function readEvidence(cwd, branch) {
     return e?.version === 1 && typeof e.hash === 'string' && Array.isArray(e.testcases) ? e : null;
   } catch { return null; }
 }
+
+export const e2eEvidencePath = (changeId) => `${EVIDENCE_DIR}e2e-${changeId}.json`;
+
+/** Evidencia E2E commiteada en HEAD; null si no está, no se puede leer o no trae casos. */
+export function readE2eEvidence(cwd, changeId) {
+  const raw = git(['show', `HEAD:${e2eEvidencePath(changeId)}`], { cwd, allowFail: true });
+  try {
+    const e = JSON.parse(raw);
+    return e?.version === 1 && e.repos && typeof e.repos === 'object' && Array.isArray(e.cases) && e.cases.length ? e : null;
+  } catch { return null; }
+}

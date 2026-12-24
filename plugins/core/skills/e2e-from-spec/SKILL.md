@@ -22,7 +22,7 @@ Un E2E es la traducción literal de un escenario `SC-*`: GIVEN prepara datos ví
 3. **Selectores por rol y nombre accesible** primero (`getByRole`, `getByLabel`), `testID` estable después. Nunca CSS por clase, XPath ni texto que cambie con el copy. En Expo, `testID` llega como `data-testid` al build web (sirve `getByTestId`) y como id en Android (`tapOn: id:`).
 4. **Web = Playwright** sobre el build web de Expo (`expo export --platform web`) o la app React. Chromium en PR; Firefox/WebKit semanal (§19).
 5. **Móvil = Maestro CLI** sobre APK de `expo prebuild` + Gradle en emulador Android de un runner Linux con KVM. Sin Maestro Cloud, sin runners macOS, sin iOS (§28 U4). Detalle: `references/maestro.md`.
-6. **Ambiente efímero en el runner:** `compose.e2e.yaml` levanta PG, el job de Liquibase (context `e2e`), back, front y WireMock (terceros). Nunca contra dev compartido ni con previews de back (§19).
+6. **Ambiente efímero en local:** `compose.e2e.yaml` del repo del front levanta PG, Liquibase (context `e2e`), API, front web, MinIO y Mailpit; `harness e2e run --change <id>` lo levanta, corre `e2e/` y lo destruye. No corre en la CI de GitHub ni contra dev compartido. Correos: `e2e/support/mailpit.ts`. El proyecto activa la exigencia con `e2e: required` en `.harness/client.yaml`. Si el front no tiene `@playwright/test` en su `package.json`, excluye `e2e/` de `tsconfig.json`, de ESLint y de Jest (`testPathIgnorePatterns`, si su `testMatch` no está acotado a `src/` y `test/`).
 7. **Datos propios por test:** GIVEN crea usuario y datos vía API con factories de semilla fija; los seeds de catálogo vienen de `changelog/seeds/e2e/*.sql` del repo de esquema. Tests independientes del orden; datos sintéticos siempre.
 8. **Sin sleeps.** Prohibido `waitForTimeout`, `setTimeout` o esperas fijas: usa aserciones con auto-wait (`await expect(locator).toBeVisible()`) o `extendedWaitUntil` con condición en Maestro.
 9. **Flaky:** `retries: 1` + `failOnFlakyTests: true`; `forbidOnly` en CI. Un flaky va a cuarentena por PR (`@quarantine`, issue, caducidad 14 días) que mergea una persona; nunca subir `retries` (`test-strategy`).
@@ -56,7 +56,7 @@ test.describe('Presupuestos', () => {
 });
 ```
 
-`playwright.config.ts` (fragmento; la base del scaffold está en `plugins/core/templates/expo/playwright.config.ts`):
+`playwright.config.ts` (fragmento; la base del scaffold está en `plugins/core/templates/expo/e2e/playwright.config.ts`):
 ```ts
 import { defineConfig, devices } from '@playwright/test';
 
@@ -76,7 +76,7 @@ export default defineConfig({
 - [ ] Selectores por rol/label/testID; sin CSS frágil ni XPath.
 - [ ] Sin `waitForTimeout`, `sleep` ni esperas fijas.
 - [ ] Datos creados por el test vía API; nada depende de otro test ni de datos reales.
-- [ ] Corre contra `compose.e2e.yaml` en el runner, no contra ambientes compartidos.
+- [ ] Corre con `harness e2e run` sobre `compose.e2e.yaml`, no contra ambientes compartidos.
 - [ ] Commits `test(e2e): heal selector` solo cambian localizadores.
 - [ ] Móvil: flow Maestro en Android con `clearState` y JUnit (ver `references/maestro.md`).
 
@@ -87,7 +87,7 @@ export default defineConfig({
 | `page.locator('.css-1x2y3z')` | `getByRole(...)` o `getByTestId(...)` |
 | Login por UI en cada test | Sesión por API + `storageState`; la UI de login tiene su propio SC |
 | "Heal" que cambia el texto esperado | Es cambio de spec: nuevo SC y `test-writer` |
-| E2E apuntando a dev compartido | `compose.e2e.yaml` efímero en el runner |
+| E2E apuntando a dev compartido | `harness e2e run` (ambiente efímero) |
 | Un test que cubre SC-1, SC-2 y SC-3 | Un test por escenario |
 | Subir `retries: 3` | `retries: 1` + `failOnFlakyTests` y cuarentena |
 

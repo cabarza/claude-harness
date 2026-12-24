@@ -2,7 +2,8 @@ import { defineConfig, devices } from '@playwright/test';
 
 // E2E web sobre el build de Expo. Cada test lleva su ID SC-@@TICKET_KEY@@-<n>-<m> en el nombre.
 export default defineConfig({
-  testDir: 'e2e',
+  // Comprobación del bundle de release (release:verify). La aplicación completa se prueba con e2e/ (harness e2e run).
+  testDir: 'e2e-release',
   retries: process.env.CI ? 1 : 0,
   failOnFlakyTests: !!process.env.CI,
   reporter: [['list'], ['junit', { outputFile: 'reports/e2e-web.xml' }]],

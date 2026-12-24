@@ -79,7 +79,7 @@ Las skills se cargan solas cuando la tarea coincide con su descripción. No hace
 | `/engagement-init [--greenfield] --tracker jira:<KEY>\|trello:<board>` | Prepara un cliente o proyecto nuevo |
 | `/propose <TICKET>` | Lee el ticket y crea el triage, la propuesta, los escenarios `SC-*`, la rama padre y el plan de hijos |
 | `/apply [--parallel]` | Ejecuta las oleadas: contrato → tests en rojo → implementación |
-| `/verify [--e2e]` | Verificación local completa; `--e2e` levanta `compose.e2e.yaml` |
+| `/verify [--e2e]` | Verificación local completa; `--e2e` corre `harness e2e run` |
 | `/review` | Corre lo determinista, después los revisores condicionales y `/code-review`, y abre el PR a `develop` |
 | `/ci-fix` | Lee el paso que falló, lo diagnostica, lo corrige y hace push (máximo 2 intentos) |
 | `/triage` | Recalcula el tier del diff actual |
@@ -386,3 +386,23 @@ La evidencia queda ligada a la huella del código: cualquier cambio posterior la
 3. **Promueve `develop → main`** en cada repo: GitHub toma `merge-bot.yml` de la rama por defecto. Hasta entonces los PR hijos no se mergean solos.
 4. Los workflows propios del proyecto que construyen imagen o web en cada PR se recortan por PR aparte: `sync` no los toca.
 5. Las ramas abiertas antes del cambio siguen con los disparadores viejos hasta que traigan `develop`.
+
+## 18. E2E local con evidencia en el PR (`harness e2e`)
+
+Prueba la aplicación completa en Docker, en tu máquina, al terminar el desarrollo y antes del PR a `develop`. No consume minutos de GitHub.
+
+```bash
+harness e2e run --change PBK-126-crear-olla-en-borrador     # levanta todo, corre Playwright, destruye
+git add .harness/evidence && git commit -m "chore: evidencia e2e" && git push   # en cada repo que lo indique
+harness e2e report --change PBK-126-crear-olla-en-borrador  # tabla para el cuerpo del PR
+```
+
+- Los repos salen del perfil (`project.repos`, roles `api`, `schema` y `app`) o de `--api`, `--schema` y `--app`.
+- Cada repo se prueba en `feature/<id>` si existe (árbol limpio, abierta en un worktree y al día con `origin`); si no (o si ya está integrada), en `develop`.
+- El ambiente es `compose.e2e.yaml` y `e2e/` del repo del front (plantilla `expo`). No publica puertos; los correos se leen de Mailpit.
+- Activa la exigencia por repo con `e2e: required` (primer nivel) en `.harness/client.yaml`. El gate la lee de la rama base, así que rige desde el PR siguiente al que la agrega.
+- Cada gate compara solo la huella de su repo. Actívalo en **todos** los repos que entran en el ambiente: si solo lo tiene el front, un change solo de API o de esquema llega a `develop` sin E2E.
+- Con ella, el PR a `develop` necesita la evidencia vigente y sin casos fallidos. En los PR hijos, un escenario que solo prueba `e2e/` queda diferido al padre.
+- Si falla, las trazas quedan en la carpeta que indica el mensaje, durante 7 días. `--keep` deja el ambiente arriba para depurar.
+
+Riesgo aceptado: la evidencia la produce la misma máquina donde trabaja el agente.

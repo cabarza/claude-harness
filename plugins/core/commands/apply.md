@@ -23,7 +23,8 @@ Implementa el change `$ARGUMENTS` según la propuesta aprobada en el hub de spec
 4. **PRs.** Los PR hijo → padre no tienen CI en GitHub: antes de abrirlo (y tras cada commit nuevo), en la rama del hijo ejecuta `harness evidence run`, commitea `.harness/evidence/` y haz push. Sin evidencia vigente el bot no mergea. No la edites a mano. Luego, por cada hijo, abre un PR hijo → padre con `gh pr create --base feature/<TICKET>-<slug>`.
    - Título en Conventional Commits; cuerpo con `Refs: <TICKET>` y los SC que cubre.
    - **No mergeas.** Lo hace el merge bot cuando `harness merge-gate` da `merge` (intent aprobado, checks en verde, diff dentro del plan de hijos; el tier no bloquea); si da `human`, lo hace una persona (§32 S2). Para que el bot pueda comprobar el alcance, las rutas de cada hijo del plan deben ser exactas y tus commits no salirse de ellas.
-5. **Resumen** en una tabla con estas columnas: hijo, rama, PR, tests (verde o rojo) y pendientes de cada subagente.
+5. **E2E local** (solo si el repo del front tiene `compose.e2e.yaml`). Con los hijos integrados en la rama padre, actualiza las ramas `feature/<TICKET>-<slug>` de cada repo y ejecuta `harness e2e run --change <TICKET>-<slug>` (necesita Docker; no corre en la CI). Si pasa, commitea `.harness/evidence/` en la rama padre de cada repo donde la escribió y haz push. Si falla, corrige en un PR hijo y repite: sin E2E en verde no se abre el PR a `develop`.
+6. **Resumen** en una tabla con estas columnas: hijo, rama, PR, tests (verde o rojo) y pendientes de cada subagente.
 
 Si un subagente devuelve `pendientes` que cambian la spec, detén las oleadas y propón el ajuste de la propuesta a la persona.
 

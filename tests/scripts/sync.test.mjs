@@ -118,6 +118,15 @@ describe('harness sync', () => {
       assert.equal(out['pr-signal.yml'], tpl('common/.github/workflows/pr-signal.yml'));
       assert.deepEqual(changesOf({ '.github/workflows/merge-bot.yml': bot, '.github/workflows/pr-signal.yml': out['pr-signal.yml'] }), {});
     });
+    test('release-please: agrega target-branch: main, conserva lo demás; idempotente y avisa si no sabe dónde', () => {
+      const RP = 'jobs:\n  r:\n    steps:\n      - uses: googleapis/release-please-action@abc\n        with:\n          token: t\n          manifest-file: .release-please-manifest.json\n      - run: echo fin\n';
+      const out = changesOf({ '.github/workflows/release-please.yml': RP })['release-please.yml'];
+      assert.equal(out, RP.replace('manifest.json\n', 'manifest.json\n          target-branch: main\n'));
+      assert.deepEqual(changesOf({ '.github/workflows/release-please.yml': out }), {});
+      const warnings = [];
+      assert.deepEqual(changesOf({ '.github/workflows/release-please.yml': 'uses: googleapis/release-please-action@abc\n' }, warnings), {});
+      assert.match(warnings.join(), /release-please\.yml.*target-branch/);
+    });
     test('--apply borra pr-title.yml con git rm', async () => {
       const a = repo({ '.github/workflows/pr-title.yml': 'uses: amannn/action-semantic-pull-request@abc\n', 'README.md': 'x' });
       const f = fakeCtx(root, { HARNESS_GH_BIN: fakeGh(join(root, 'gh3.log')) });

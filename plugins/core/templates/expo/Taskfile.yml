@@ -58,8 +58,9 @@ tasks:
       - mkdir -p deploy/out
       - tar -czf deploy/out/site.tar.gz -C dist .
   release:verify:
-    desc: E2E web sobre el bundle de release (Playwright sirve dist/)
+    desc: Smoke y E2E del bundle de release (e2e-release/; Playwright sirve dist/)
     cmds:
+      - pnpm exec playwright install --with-deps chromium webkit
       - pnpm e2e:web
   e2e:mobile:
     desc: Maestro en Android (sin iOS, §28 U4). Requiere emulador o dispositivo

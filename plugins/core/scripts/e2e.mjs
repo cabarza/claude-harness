@@ -1,7 +1,7 @@
 // harness e2e: levanta la aplicación completa en Docker, corre Playwright y deja constancia para el merge bot.
 // No corre en hooks ni en la CI. El ambiente sale del compose.e2e.yaml del repo del front (rol app).
 import { spawnSync, execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { git, refExists } from '../lib/git.mjs';
@@ -87,6 +87,17 @@ function repoDirs(ctx, o) {
   return dirs;
 }
 
+const KEEP_DAYS = 7;
+
+/** Las trazas de corridas fallidas quedan en la caché: se borran pasada una semana. */
+function prune(cache) {
+  const limit = Date.now() - KEEP_DAYS * 24 * 60 * 60 * 1000;
+  for (const entry of readdirSync(cache)) {
+    const dir = join(cache, entry);
+    try { if (statSync(dir).mtimeMs < limit) rmSync(dir, { recursive: true, force: true }); } catch { /* lo intenta la próxima */ }
+  }
+}
+
 /** Docker Compose con el proyecto de esta ejecución. */
 function composer(ctx, args) {
   const bin = ctx.env.HARNESS_DOCKER_BIN || 'docker';
@@ -108,6 +119,7 @@ function runE2e(ctx, o) {
   // Bajo la caché del usuario y no en /tmp: Docker Desktop solo comparte con los contenedores carpetas como el home.
   const cache = join(ctx.env.XDG_CACHE_HOME || join(ctx.env.HOME || homedir(), '.cache'), 'harness', 'e2e');
   mkdirSync(cache, { recursive: true });
+  prune(cache);
   const work = mkdtempSync(join(cache, `${o.change}-`));
   const reports = join(work, 'reports');
   mkdirSync(reports);

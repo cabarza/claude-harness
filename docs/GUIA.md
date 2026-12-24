@@ -403,6 +403,6 @@ harness e2e report --change PBK-126-crear-olla-en-borrador  # tabla para el cuer
 - Activa la exigencia por repo con `e2e: required` (primer nivel) en `.harness/client.yaml`. El gate la lee de la rama base, así que rige desde el PR siguiente al que la agrega.
 - Cada gate compara solo la huella de su repo. Actívalo en **todos** los repos que entran en el ambiente: si solo lo tiene el front, un change solo de API o de esquema llega a `develop` sin E2E.
 - Con ella, el PR a `develop` necesita la evidencia vigente y sin casos fallidos. En los PR hijos, un escenario que solo prueba `e2e/` queda diferido al padre.
-- Si falla, las trazas quedan en la carpeta que indica el mensaje. `--keep` deja el ambiente arriba para depurar.
+- Si falla, las trazas quedan en la carpeta que indica el mensaje, durante 7 días. `--keep` deja el ambiente arriba para depurar.
 
 Riesgo aceptado: la evidencia la produce la misma máquina donde trabaja el agente.

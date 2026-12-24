@@ -43,3 +43,10 @@ test('el scaffold expo genera el ambiente y deja los E2E de bundle aparte', asyn
   }
   rmSync(dest, { recursive: true, force: true });
 });
+
+test('release:verify del scaffold expo tiene un smoke del bundle, su servidor y los navegadores', () => {
+  assert.match(read('e2e-release/smoke.spec.ts'), /page\.goto\('\/'\)/);
+  assert.match(JSON.parse(read('package.json')).devDependencies.serve ?? '', /^\^14\./);
+  const task = /\n  release:verify:\n([\s\S]*?)\n  [a-z]/.exec(read('Taskfile.yml'))[1];
+  assert.match(task, /playwright install --with-deps chromium webkit[\s\S]*pnpm e2e:web/);
+});

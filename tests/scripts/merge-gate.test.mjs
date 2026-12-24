@@ -545,6 +545,14 @@ describe('merge-gate: e2e required', () => {
       assert.ok(failed(await parent(r, h)).includes('e2e'), JSON.stringify(line));
     }
   });
+  test('sin repo.name lo dice en vez de culpar al código', async () => {
+    const h = await hub();
+    const r = appRepo();
+    r.write('.harness/client.yaml', 'e2e: required\n'); r.commit();
+    e2eAttest(r, [ok('SC-TND-7-1')]);
+    const res = await parent(r, h);
+    assert.match(item(res, 'e2e').detail, /repo\.name/);
+  });
   test('un PR que quita e2e: required sigue exigiéndolo', async () => {
     const h = await hub();
     const r = appRepo({ changes: { '.harness/client.yaml': client(false) } });

@@ -1,6 +1,6 @@
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, chmodSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, chmodSync, existsSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { run } from '../../plugins/core/scripts/e2e.mjs';
@@ -77,6 +77,17 @@ describe('harness e2e run', () => {
   test('el volumen de reportes va en la caché del usuario: Docker Desktop no comparte /tmp', async () => {
     const res = await e2e(repos());
     assert.match(res.log, new RegExp(`reports=${join(root, 'cache', 'harness', 'e2e')}/`));
+  });
+  test('borra las trazas de corridas con más de 7 días y conserva las recientes', async () => {
+    const cache = join(root, 'cache', 'harness', 'e2e');
+    const old = join(cache, 'vieja'); const recent = join(cache, 'reciente');
+    for (const d of [old, recent]) mkdirSync(d, { recursive: true });
+    const days = (n) => new Date(Date.now() - n * 24 * 60 * 60 * 1000);
+    utimesSync(old, days(8), days(8));
+    utimesSync(recent, days(6), days(6));
+    assert.equal((await e2e(repos())).code, 0);
+    assert.ok(!existsSync(old));
+    assert.ok(existsSync(recent));
   });
   test('árbol sucio en una rama padre: sale 1 sin levantar nada', async () => {
     const rs = repos();

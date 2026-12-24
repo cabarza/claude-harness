@@ -178,11 +178,12 @@ export async function evaluate(o, ctx) {
   const e2e = e2eRequired(ctx.cwd, base);
   if (e2e && pr.kind === 'parent') {
     const e = readE2eEvidence(ctx.cwd, pr.id);
-    const fresh = Boolean(e) && e.repos[repoInfo(ctx.cwd).name] === codeHash(ctx.cwd);
+    const { name } = repoInfo(ctx.cwd);
+    const fresh = Boolean(e && name) && e.repos[name] === codeHash(ctx.cwd);
     const failing = fresh ? e.cases.filter((c) => c.status === 'failed').length : 0;
     const ok = fresh && !failing && e.cases.some((c) => c.status === 'passed');
     if (ok) attested = e.cases; else unverified = true;
-    add('e2e', ok, ok ? `E2E local del ${e.at}.` : failing ? `El E2E local tiene ${failing} caso(s) fallido(s).`
+    add('e2e', ok, !name ? 'Falta repo.name en .harness/client.yaml: sin él no se puede saber qué evidencia es de este repo.' : ok ? `E2E local del ${e.at}.` : failing ? `El E2E local tiene ${failing} caso(s) fallido(s).`
       : e ? 'El código cambió después del E2E local (o la evidencia no es de este repo): repite `harness e2e run`.' : 'Falta el E2E local (`harness e2e run`).');
   }
 

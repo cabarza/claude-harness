@@ -289,6 +289,8 @@ Todo lo de esta sección salió de errores reales del piloto: cada requisito se 
 4. Verifica con `harness doctor merge-bot --repo <owner>/<repo>`: dice qué falta y el comando que lo arregla. Los permisos de la App no se pueden consultar desde el CLI; si la última corrida falló por eso, el diagnóstico lo reconoce.
 5. Prueba con un PR real: `gh workflow run merge-bot.yml -R <owner>/<repo> --ref <rama por defecto> -f pr=<n>`. Con el bot apagado la corrida manual falla con el motivo; con el bot encendido el veredicto queda en el comentario del PR y en el resumen de la corrida.
 
+El bot evalúa cuando termina `ci`, `image`, `web` o `infra-plan`. Si un repo tiene otro workflow de PR que termine después, el PR queda en «esperando checks»: lánzalo con el comando del paso 5. Una falla antigua no bloquea si el mismo check pasó después en otra corrida del mismo commit.
+
 ### Cambiar el harness y propagarlo (orden fijo)
 1. Cambia la plantilla o el CLI **y agrupa** lo que tengas pendiente: un release por tanda, no uno por hallazgo.
 2. `npm test` (incluye `actionlint` sobre todas las plantillas renderizadas y los casos reales del gate). La CI del harness lo repite.

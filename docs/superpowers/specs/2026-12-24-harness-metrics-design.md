@@ -93,4 +93,4 @@ División en módulos, formato de los archivos del registro y disposición del r
 
 ## Entrega
 
-En `feature/harness-metrics`. Se usa desde el repo, sin publicar versión mientras corre PBK-126.
+En `feature/harness-metrics`. Se usa desde el repo, sin publicar versión mientras haya un change en curso en el piloto.

@@ -218,5 +218,5 @@ test('escape add y uso incorrecto', async () => {
 
 - [ ] **Step 1:** Documentar uso, qué significa cada espera, el registro, `cleanupPeriodDays` y los límites.
 - [ ] **Step 2:** En el diseño, precisar «PR verde» como la primera corrida `ci` correcta del PR padre.
-- [ ] **Step 3:** Correr contra el piloto desde su raíz: `node <harness>/plugins/core/bin/harness.mjs metrics piggy-bank-{docs,back,front,liquibase,infra} --key PBK`. Esperado: exit 0, PBK-126 con tokens y tareas, porcentaje sin atribuir visible. Contrastar una cifra de PBK-126 con `gh pr view`. No copiar salidas al repo.
+- [ ] **Step 3:** Correr contra el piloto desde su raíz: `node <harness>/plugins/core/bin/harness.mjs metrics <repos> --key <KEY>`. Esperado: exit 0, el change en curso con tokens y tareas, porcentaje sin atribuir visible. Contrastar una cifra de ese change con `gh pr view`. No copiar salidas al repo.
 - [ ] **Step 4:** Commit `docs(core): uso de harness metrics`.

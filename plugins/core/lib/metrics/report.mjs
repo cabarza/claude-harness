@@ -15,7 +15,7 @@ const counters = (rows) => ({
   cacheRead: sum(rows.map((r) => r.cacheRead)), cacheWrite: sum(rows.map((r) => r.cacheWrite)),
 });
 
-function changeReport(id, { usage, waits, prs, incomplete }) {
+function changeReport(id, { usage, waits, prs, incomplete, coverage }) {
   const used = usage.filter((u) => u.change === id);
   const mine = prs.filter((p) => p.change === id);
   const parents = mine.filter((p) => !p.part && !p.archive && p.base === 'develop');
@@ -34,13 +34,19 @@ function changeReport(id, { usage, waits, prs, incomplete }) {
     .filter((r) => r.repo === code.repo && r.branch === code.branch && r.event === 'pull_request' && r.conclusion === 'success' && r.updatedAt >= code.createdAt)
     .map((r) => r.updatedAt));
 
+  // Claude Code borra sesiones: si el primer PR es anterior a lo más antiguo leído, faltan datos.
+  const firstPr = earliest(mine.map((p) => p.createdAt));
+  const partialSince = firstPr && coverage && Date.parse(firstPr) < Date.parse(coverage) ? coverage : null;
+  // Sin la marca de mensaje humano no se ven las esperas de turno: cualquier total sería menor que el real.
+  const blind = used.some((u) => u.noOrigin);
+
   const byModel = {};
   for (const u of used) (byModel[u.model] ??= []).push(u);
   return {
-    id, start, end, durationMs: ms(start, end), incomplete, hasPr: mine.length > 0,
+    id, start, end, durationMs: ms(start, end), incomplete, partialSince, hasPr: mine.length > 0,
     tasks: children.map((c) => ({ part: c.part, ms: ms(c.firstCommitAt, c.mergedAt) })),
     intentWaitMs: approved ? ms(approved.createdAt, approved.intentApprovedAt) : null,
-    turnWait: own.length ? { medianMs: median(present), totalMs: sum(present), count: present.length, absences: own.length - present.length } : null,
+    turnWait: own.length && !blind ? { medianMs: median(present), totalMs: sum(present), count: present.length, absences: own.length - present.length } : null,
     merges: { bot: mine.filter((p) => p.byBot === true).length, person: mine.filter((p) => p.byBot === false).length },
     greenMs: green ? ms(code.createdAt, green) : null,
     tokens: used.length ? {
@@ -59,7 +65,7 @@ function metrics({ changes, prs, ci, deploys, escapes, incomplete }) {
     return { id, value: `${good} de ${total} (${Math.round(pct)} %)`, state: passes(pct) ? 'verde' : 'rojo', detail };
   };
   const covered = prs.filter((p) => !p.part && p.scenarios !== null);
-  const tokens = median(changes.filter((c) => c.end && c.tokens).map((c) => c.tokens.main.output + c.tokens.subagent.output));
+  const tokens = median(changes.filter((c) => c.end && c.tokens && !c.partialSince).map((c) => c.tokens.main.output + c.tokens.subagent.output));
   const greens = median(changes.map((c) => c.greenMs).filter((v) => v !== null));
   const finished = ci.filter((r) => r.conclusion === 'success' || r.conclusion === 'failure');
   return [
@@ -76,14 +82,16 @@ function metrics({ changes, prs, ci, deploys, escapes, incomplete }) {
 
 export function buildReport({ usage, waits, escapes, repos, sessionStats, since = null, change = null }) {
   const after = (ts) => !since || Date.parse(ts) >= Date.parse(since);
-  const used = usage.filter((u) => after(u.ts));
   const prs = repos.flatMap((r) => r.prs);
   const ci = repos.flatMap((r) => r.ci);
   prs.ci = ci;
   const incomplete = repos.some((r) => r.errors.length);
-  const data = { usage: used, waits: waits.filter((w) => after(w.ts)), prs, incomplete };
+  // Cada cambio se calcula con todos sus datos; --since solo elige cuáles entran y acota las métricas.
+  const data = { usage, waits, prs, incomplete, coverage: earliest(usage.map((u) => u.ts)) };
+  const used = usage.filter((u) => after(u.ts));
 
-  const ids = new Set([...used.map((u) => u.change), ...prs.filter((p) => after(p.createdAt)).map((p) => p.change)].filter(Boolean));
+  const active = prs.filter((p) => after(p.createdAt) || (p.mergedAt && after(p.mergedAt)));
+  const ids = new Set([...used, ...active].map((x) => x.change).filter(Boolean));
   const all = [...ids].map((id) => changeReport(id, data)).sort((a, b) => String(a.start).localeCompare(String(b.start)));
 
   const total = sum(used.map((u) => u.output));
@@ -130,6 +138,7 @@ export function renderText(report) {
     row('PR verde', time(c.greenMs));
     row('Merges', `bot ${c.merges.bot} · persona ${c.merges.person}`);
     const t = c.tokens;
+    if (c.partialSince) row('Sesiones', `parcial: faltan sesiones anteriores al ${c.partialSince.slice(0, 10)} (tokens y esperas)`);
     row('Tokens', t ? ['main', 'subagent'].map((k) => `${k === 'main' ? 'principal' : 'subagentes'}: entrada ${num(t[k].input)}, salida ${num(t[k].output)}, caché leída ${num(t[k].cacheRead)}, escrita ${num(t[k].cacheWrite)}`).join(`\n${' '.repeat(28)}`) : 'sin datos');
     if (t) for (const [model, m] of Object.entries(t.byModel)) row(`  ${model}`, `salida ${num(m.output)}`);
     out.push('');

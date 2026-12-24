@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { expandHome, loadProfile } from '../lib/engagement.mjs';
 import { KEY_RE, resolveProject } from '../lib/project.mjs';
 import { parseYaml } from '../lib/yaml-lite.mjs';
-import { readSessions } from '../lib/metrics/sessions.mjs';
+import { projectSlug, readSessions } from '../lib/metrics/sessions.mjs';
 import { addEscape, ledgerDir, mergeLedger, readEscapes } from '../lib/metrics/ledger.mjs';
 import { collectRepo } from '../lib/metrics/github.mjs';
 import { buildReport, renderText } from '../lib/metrics/report.mjs';
@@ -21,7 +21,7 @@ Por cambio: tokens, duración, tareas, espera por la persona, merges y PR verde;
 
   <repo>...      directorios de los repos; sin ellos, los del perfil (project.repos)
   --key          clave del tracker (por defecto la del perfil)
-  --sessions     raíces cuyas sesiones de Claude Code se leen (por defecto la raíz del proyecto y sus repos)
+  --sessions     otras raíces cuyas sesiones se leen, además de los repos y la raíz del perfil
 `;
 
 function roleOf(dir) {
@@ -30,12 +30,12 @@ function roleOf(dir) {
   try { return parseYaml(readFileSync(file, 'utf8'))?.repo?.role ?? 'other'; } catch { return 'other'; }
 }
 
-/** Sin perfil, la carpeta padre solo se lee si agrupa a 2 o más repos: con uno podría haber otro cliente. */
-function defaultRoots(profile, repos) {
-  const paths = repos.map((r) => r.dir);
-  if (profile) return [profile.root, ...paths].filter(Boolean);
-  const parents = new Set(paths.map((p) => dirname(p)));
-  return paths.length > 1 && parents.size === 1 ? [...paths, ...parents] : paths;
+/** Sin perfil no se sabe cuál es la raíz: la carpeta que agrupa los repos puede tener otros clientes. */
+function unreadParent(config, repos, roots) {
+  const parents = new Set(repos.map((r) => dirname(r.dir)));
+  if (repos.length < 2 || parents.size !== 1) return null;
+  const [parent] = parents;
+  return !roots.includes(parent) && existsSync(join(config, 'projects', projectSlug(parent))) ? parent : null;
 }
 
 export async function run(argv, ctx) {
@@ -72,7 +72,7 @@ export async function run(argv, ctx) {
       r.role ??= project?.repos.find((p) => p.path === r.dir)?.role ?? roleOf(r.dir);
     }
 
-    const roots = o.sessions?.map((d) => resolve(ctx.cwd, expandHome(d))) ?? defaultRoots(profile, repos);
+    const roots = [profile?.root, ...repos.map((r) => r.dir), ...(o.sessions ?? []).map((d) => resolve(ctx.cwd, expandHome(d)))].filter(Boolean);
     const sessions = readSessions(config, roots, key);
     const stored = mergeLedger(ledger, sessions);
 
@@ -88,6 +88,9 @@ export async function run(argv, ctx) {
       ...stored, escapes: readEscapes(ledger), repos: collected, since: o.since, change: o.change,
       sessionStats: { bad: sessions.bad, lines: sessions.lines, noOrigin: sessions.noOrigin },
     });
+    const parent = profile ? null : unreadParent(config, repos, roots);
+    if (parent) report.warnings.push(`Hay sesiones en ${parent} que no se leyeron; si es la raíz del proyecto, pásala con --sessions.`);
+    if (!sessions.lines) report.warnings.push('No se leyó ninguna sesión: indica la raíz del proyecto con --sessions.');
     if (o.json) writeJson(ctx.stdout, report);
     else ctx.stdout.write(renderText(report));
     return 0;

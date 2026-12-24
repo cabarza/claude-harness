@@ -409,7 +409,7 @@ Riesgo aceptado: la evidencia la produce la misma máquina donde trabaja el agen
 
 ## 19. Métricas (`harness metrics`)
 ```bash
-harness metrics <repos…> --key <KEY>          # o sin argumentos, con un perfil activo
+harness metrics <repos…> --key <KEY> --sessions <raíz>   # o sin argumentos, con un perfil activo
 harness metrics --change <KEY>-<n> --json     # un cambio, para procesar
 harness metrics escape add --kind defecto --change <KEY>-<n> --note "qué escapó"
 ```
@@ -425,6 +425,9 @@ Solo lee GitHub y las sesiones locales de Claude Code. Tarda algunos minutos: co
 **Registro y retención.** Lo leído de las sesiones se acumula en `<config>/harness/metrics/<cliente>/` (ids, fechas y contadores; sin texto). Claude Code borra las sesiones a los 30 días: corre el comando al menos una vez al mes o sube `cleanupPeriodDays` en `settings.json`.
 
 **Límites**
+- Sin perfil solo se leen las sesiones de los repos: si trabajas desde la carpeta que los agrupa, pásala con `--sessions`.
+- Un cambio anterior a las sesiones conservadas sale como «parcial». No se detectan huecos intermedios ni sesiones hechas en otro equipo.
+- Con sesiones antiguas sin marca de mensaje humano, la espera del cambio sale «sin datos».
 - La atribución a un cambio se deduce de las menciones a `<KEY>-<n>`; revisa el porcentaje «sin atribuir».
 - *spec-coverage* usa el veredicto del merge bot: un PR que mergeó una persona con el veredicto en contra cuenta como no cubierto.
 - *deploys* mide jobs de staging correctos, no rollbacks.

@@ -60,3 +60,12 @@ test('el encargo de un subagente sin origin no cuenta como sesión antigua', () 
   const r = parseSession(jsonl([{ type: 'user', uuid: 'u', timestamp: at(0), message: { content: 'haz esto' } }]), { key: 'PROJ', session: 's', subagent: true });
   assert.equal(r.noOrigin, false);
 });
+test('las sesiones sin origin marcan sus registros', () => {
+  const r = parse([{ type: 'user', uuid: 'u', timestamp: at(0), message: { content: 'hola' } }, bot(1, 'a', 1)]);
+  assert.equal(r.usage[0].noOrigin, true);
+});
+test('la rama solo manda cuando cambia: una mención posterior se mantiene', () => {
+  const on = (row) => ({ ...row, gitBranch: 'feature/PROJ-5-x' });
+  const r = parse([on(bot(0, 'a', 1)), on(human(1, 'ahora propón PROJ-6')), on(bot(2, 'b', 1)), { ...bot(3, 'c', 1), gitBranch: 'feature/PROJ-7-y' }]);
+  assert.deepEqual(r.usage.map((u) => u.change), ['PROJ-5', 'PROJ-6', 'PROJ-7']);
+});

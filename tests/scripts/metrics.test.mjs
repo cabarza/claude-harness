@@ -124,3 +124,46 @@ test('escape add y uso incorrecto', async () => {
     assert.equal(await run([s.repo.dir, '--key', 'PROJ', '--since', 'ayer'], s.c().ctx), 2);
   } finally { s.cleanup(); }
 });
+test('con sesiones sin origin la espera del cambio es sin datos, aunque haya preguntas', () => {
+  const f = fixture();
+  f.usage[0].noOrigin = true;
+  assert.equal(buildReport(f).changes[0].turnWait, null);
+});
+test('--since elige los cambios pero no recorta sus totales', () => {
+  const f = fixture();
+  f.usage.push(usage('viejo', 1000, { ts: '2025-12-01T00:00:00Z' }));
+  const [c] = buildReport({ ...f, since: '2026-01-01' }).changes;
+  assert.deepEqual([c.tokens.main.output, c.start], [1100, '2025-12-01T00:00:00Z']);
+});
+test('un cambio anterior a las sesiones conservadas se marca parcial y no entra en la mediana', () => {
+  const f = fixture();
+  f.usage = f.usage.map((u) => ({ ...u, ts: t(10, 30) }));
+  const r = buildReport(f);
+  assert.equal(r.changes[0].partialSince, t(10, 30));
+  assert.match(renderText(r), /parcial: faltan sesiones anteriores al 2026-01-01/);
+  assert.equal(metric(r, 'tokens-pr').value, '—');
+});
+test('sin perfil, la carpeta padre de dos repos no se lee; se avisa y --sessions la suma', async () => {
+  const s = setup();
+  const parent = mkdtempSync(join(tmpdir(), 'metrics-root-'));
+  try {
+    const repos = ['api', 'app'].map((n) => {
+      const dir = join(parent, n);
+      mkdirSync(dir);
+      return dir;
+    });
+    s.put(parent, 'raiz', 'PROJ-9');
+    s.put(repos[0], 'repo', 'PROJ-1');
+    const ids = async (extra) => {
+      const f = s.c();
+      assert.equal(await run([...repos, '--key', 'PROJ', '--json', ...extra], f.ctx), 0);
+      return JSON.parse(f.stdout);
+    };
+    const without = await ids([]);
+    assert.deepEqual(without.changes.map((c) => c.id), ['PROJ-1']);
+    assert.match(without.warnings.join('\n'), /no se leyeron.*--sessions/);
+    const withRoot = await ids(['--sessions', parent]);
+    assert.deepEqual(withRoot.changes.map((c) => c.id).sort(), ['PROJ-1', 'PROJ-9']);
+    assert.doesNotMatch(withRoot.warnings.join('\n'), /no se leyeron/);
+  } finally { s.cleanup(); rmSync(parent, { recursive: true, force: true }); }
+});

@@ -22,6 +22,7 @@ export function parseSession(text, { key, session, subagent }) {
   let lines = 0;
   let userText = 0;
   let withOrigin = 0;
+  let branch;
 
   const signal = (value) => {
     const found = new Set(String(value ?? '').match(keyRe) ?? []);
@@ -44,7 +45,11 @@ export function parseSession(text, { key, session, subagent }) {
     lines += 1;
     let row;
     try { row = JSON.parse(line); } catch { bad += 1; continue; }
-    signal(row.gitBranch);
+    // La rama viene en cada línea: solo es una señal cuando cambia.
+    if (row.gitBranch && row.gitBranch !== branch) {
+      branch = row.gitBranch;
+      signal(branch);
+    }
     const content = row.message?.content;
     if (row.type === 'assistant' && row.message?.id) {
       lastAssistant = row.timestamp;
@@ -77,7 +82,10 @@ export function parseSession(text, { key, session, subagent }) {
       lastAssistant = null;
     }
   }
-  return { usage: [...usage.values()], waits, bad, lines, noOrigin: !subagent && userText > 0 && withOrigin === 0 };
+  const noOrigin = !subagent && userText > 0 && withOrigin === 0;
+  const records = [...usage.values()];
+  if (noOrigin) for (const record of records) record.noOrigin = true;
+  return { usage: records, waits, bad, lines, noOrigin };
 }
 
 export function readSessions(configDir, roots, key) {

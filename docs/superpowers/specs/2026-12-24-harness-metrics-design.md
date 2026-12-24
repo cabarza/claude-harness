@@ -40,7 +40,7 @@ harness metrics escape add --kind secreto|pii|contrato|migracion|defecto --note 
 
 Repos y clave salen del perfil (`project`), como en `harness sync`; sin perfil se pasan como argumentos y `--key`.
 Las sesiones salen de `$CLAUDE_CONFIG_DIR/projects` (por defecto `~/.claude/projects`), solo las de la raíz del
-proyecto y sus repos.
+proyecto y sus repos; `--sessions` suma otras raíces.
 
 ## Registro acumulado
 

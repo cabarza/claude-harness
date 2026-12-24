@@ -1,0 +1,116 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, chmodSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buildReport, renderText } from '../../plugins/core/lib/metrics/report.mjs';
+import { projectSlug } from '../../plugins/core/lib/metrics/sessions.mjs';
+import { run } from '../../plugins/core/scripts/metrics.mjs';
+import { tmpRepo } from '../helpers/tmp-repo.mjs';
+import { fakeCtx } from '../helpers/fake-ctx.mjs';
+
+const t = (h, m = 0) => `2026-01-01T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00Z`;
+const HOUR = 3_600_000;
+const usage = (id, output, extra = {}) => ({ id, session: 's', ts: t(8), model: 'x', subagent: false, change: 'PROJ-1', input: 1, output, cacheRead: 2, cacheWrite: 3, ...extra });
+const wait = (id, ms) => ({ id, session: 's', ts: t(9), ms, kind: 'turno', change: 'PROJ-1' });
+const pr = (extra) => ({ repo: 'o/api', role: 'api', number: 1, change: 'PROJ-1', part: null, archive: false, branch: 'feature/PROJ-1-x', base: 'develop', state: 'MERGED', createdAt: t(9), mergedAt: t(11), byBot: false, firstCommitAt: null, intentApprovedAt: null, scenarios: null, ...extra });
+const api = {
+  name: 'api', role: 'api', errors: [],
+  prs: [
+    pr({ number: 2, part: 'api', branch: 'feature/PROJ-1-x--api', base: 'feature/PROJ-1-x', firstCommitAt: t(9), mergedAt: t(10), byBot: true }),
+    pr({ scenarios: true }),
+  ],
+  ci: [{ repo: 'o/api', branch: 'feature/PROJ-1-x', event: 'pull_request', conclusion: 'success', attempt: 1, updatedAt: t(9, 20) }],
+  deploys: [{ repo: 'o/api', ok: true, at: t(12) }],
+};
+const specs = { name: 'specs', role: 'specs', errors: [], ci: [], deploys: [], prs: [pr({ repo: 'o/specs', role: 'specs', createdAt: t(8), intentApprovedAt: t(8, 10), mergedAt: t(8, 30) })] };
+const fixture = () => ({
+  usage: [usage('a', 100), usage('b', 50, { subagent: true }), usage('c', 50, { change: null })],
+  waits: [wait('w1', 60_000), wait('w2', 5 * HOUR)],
+  escapes: [], repos: [specs, api], sessionStats: { bad: 0, lines: 10, noOrigin: 0 },
+});
+const metric = (r, id) => r.metrics.find((m) => m.id === id);
+
+test('duración, tareas, espera del intent y ausencia', () => {
+  const [c] = buildReport(fixture()).changes;
+  assert.deepEqual([c.durationMs, c.tasks, c.intentWaitMs, c.greenMs], [3 * HOUR, [{ part: 'api', ms: HOUR }], 600_000, 1_200_000]);
+  assert.deepEqual([c.turnWait.totalMs, c.turnWait.absences], [60_000, 1]);
+  assert.deepEqual([c.tokens.main.output, c.tokens.subagent.output, c.merges], [100, 50, { bot: 1, person: 2 }]);
+});
+test('un repo con hijos sin padre mergeado deja el cambio abierto', () => {
+  const f = fixture();
+  f.repos = [specs, { ...api, prs: [api.prs[0]] }];
+  const [c] = buildReport(f).changes;
+  assert.deepEqual([c.end, c.durationMs], [null, null]);
+});
+test('las ocho métricas, en orden', () => {
+  const r = buildReport(fixture());
+  assert.deepEqual(r.metrics.map((m) => [m.id, m.state]), [
+    ['escapes', 'verde'], ['spec-coverage', 'verde'], ['tokens-pr', 'sin-datos'], ['pr-verde', 'sin-datos'],
+    ['flaky', 'verde'], ['falsos-positivos', 'sin-datos'], ['fan-out', 'sin-datos'], ['deploys', 'verde']]);
+  assert.equal(r.unattributedPct, 25);
+});
+test('GitHub incompleto no da verde ni duración exacta', () => {
+  const r = buildReport({ ...fixture(), repos: [specs, { ...api, errors: ['boom'] }] });
+  for (const id of ['spec-coverage', 'flaky', 'deploys']) assert.equal(metric(r, id).state, 'sin-datos');
+  assert.match(r.warnings.join('\n'), /api: boom/);
+  assert.match(renderText(r), /incompleto/);
+});
+test('el texto muestra sin atribuir, escapes registrados y avisos', () => {
+  const text = renderText(buildReport({ ...fixture(), waits: [], sessionStats: { bad: 0, lines: 10, noOrigin: 1 } }));
+  assert.match(text, /Sin atribuir: 25 %/);
+  assert.match(text, /0 registrados/);
+  assert.match(text, /sin datos de espera/);
+  assert.match(text, /tu cuenta/);
+  assert.match(text, /Esperando tu respuesta +sin datos/);
+});
+test('sin sesiones los tokens son sin datos, no 0', () => {
+  const [c] = buildReport({ ...fixture(), usage: [] }).changes;
+  assert.equal(c.tokens, null);
+});
+test('todas las líneas ilegibles avisa de cambio de formato', () => {
+  assert.match(buildReport({ ...fixture(), sessionStats: { bad: 4, lines: 4, noOrigin: 0 } }).warnings.join('\n'), /formato/);
+});
+test('--since y --change filtran', () => {
+  assert.equal(buildReport({ ...fixture(), since: '2026-02-01' }).changes.length, 0);
+  assert.equal(buildReport({ ...fixture(), change: 'PROJ-2' }).changes.length, 0);
+});
+
+function setup() {
+  const base = mkdtempSync(join(tmpdir(), 'metrics-cli-'));
+  const repo = tmpRepo({ files: { '.harness/client.yaml': 'repo:\n  role: api\n' } });
+  repo.run('remote', 'add', 'origin', 'https://github.com/o/api.git');
+  const gh = join(base, 'gh');
+  writeFileSync(gh, '#!/bin/sh\necho "[]"\n');
+  chmodSync(gh, 0o755);
+  const put = (root, id, key) => {
+    const dir = join(base, 'projects', projectSlug(root));
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${id}.jsonl`), JSON.stringify({ type: 'assistant', timestamp: t(8), gitBranch: `feature/${key}`, message: { id, model: 'x', usage: { output_tokens: 1 }, content: [] } }));
+  };
+  const c = () => fakeCtx(base, { CLAUDE_CONFIG_DIR: base, HARNESS_GH_BIN: gh });
+  return { base, repo, put, c, cleanup: () => { repo.cleanup(); rmSync(base, { recursive: true, force: true }); } };
+}
+
+test('sin perfil y un repo: no lee la carpeta padre', async () => {
+  const s = setup();
+  try {
+    s.put(s.repo.dir, 'mio', 'PROJ-1');
+    s.put(tmpdir(), 'ajeno', 'PROJ-9');
+    const f = s.c();
+    assert.equal(await run([s.repo.dir, '--key', 'PROJ', '--json'], f.ctx), 0);
+    assert.deepEqual(JSON.parse(f.stdout).changes.map((c) => c.id), ['PROJ-1']);
+  } finally { s.cleanup(); }
+});
+test('escape add y uso incorrecto', async () => {
+  const s = setup();
+  try {
+    assert.equal(await run(['escape', 'add', '--kind', 'pii', '--note', 'n', '--key', 'PROJ'], s.c().ctx), 0);
+    const bad = s.c();
+    assert.equal(await run(['escape', 'add', '--kind', 'otro', '--note', 'n', '--key', 'PROJ'], bad.ctx), 2);
+    assert.match(bad.stderr, /secreto/);
+    assert.equal(await run(['--key', 'PROJ'], s.c().ctx), 2);
+    assert.equal(await run([s.repo.dir], s.c().ctx), 2);
+    assert.equal(await run([s.repo.dir, '--key', 'PROJ', '--since', 'ayer'], s.c().ctx), 2);
+  } finally { s.cleanup(); }
+});

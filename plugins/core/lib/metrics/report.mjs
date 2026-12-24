@@ -1,0 +1,142 @@
+// Cálculo y texto del reporte de `harness metrics`. Lo que no se puede calcular es null o `sin-datos`.
+export const ABSENCE_MS = 4 * 60 * 60 * 1000;
+
+const ms = (from, to) => (from && to ? Date.parse(to) - Date.parse(from) : null);
+const earliest = (values) => values.filter(Boolean).sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null;
+const sum = (values) => values.reduce((a, b) => a + b, 0);
+const median = (values) => {
+  const v = [...values].sort((a, b) => a - b);
+  if (!v.length) return null;
+  const mid = Math.floor(v.length / 2);
+  return v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2;
+};
+const counters = (rows) => ({
+  input: sum(rows.map((r) => r.input)), output: sum(rows.map((r) => r.output)),
+  cacheRead: sum(rows.map((r) => r.cacheRead)), cacheWrite: sum(rows.map((r) => r.cacheWrite)),
+});
+
+function changeReport(id, { usage, waits, prs, incomplete }) {
+  const used = usage.filter((u) => u.change === id);
+  const mine = prs.filter((p) => p.change === id);
+  const parents = mine.filter((p) => !p.part && !p.archive && p.base === 'develop');
+  const children = mine.filter((p) => p.part);
+  const merged = parents.filter((p) => p.state === 'MERGED');
+  // Abierto si queda un padre abierto, o un repo con hijos cuyo padre todavía no se mergea.
+  const open = parents.some((p) => p.state === 'OPEN') || children.some((c) => !merged.some((p) => p.repo === c.repo));
+  const start = earliest([...used.map((u) => u.ts), ...mine.map((p) => p.createdAt)]);
+  const end = open || !merged.length ? null : merged.map((p) => p.mergedAt).sort().at(-1);
+
+  const own = waits.filter((w) => w.change === id);
+  const present = own.filter((w) => w.ms <= ABSENCE_MS).map((w) => w.ms);
+  const approved = parents.find((p) => p.intentApprovedAt);
+  const code = [...parents].filter((p) => p.role !== 'specs').sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
+  const green = code && earliest(prs.ci
+    .filter((r) => r.repo === code.repo && r.branch === code.branch && r.event === 'pull_request' && r.conclusion === 'success' && r.updatedAt >= code.createdAt)
+    .map((r) => r.updatedAt));
+
+  const byModel = {};
+  for (const u of used) (byModel[u.model] ??= []).push(u);
+  return {
+    id, start, end, durationMs: ms(start, end), incomplete,
+    tasks: children.map((c) => ({ part: c.part, ms: ms(c.firstCommitAt, c.mergedAt) })),
+    intentWaitMs: approved ? ms(approved.createdAt, approved.intentApprovedAt) : null,
+    turnWait: own.length ? { medianMs: median(present), totalMs: sum(present), count: present.length, absences: own.length - present.length } : null,
+    merges: { bot: mine.filter((p) => p.byBot === true).length, person: mine.filter((p) => p.byBot === false).length },
+    greenMs: green ? ms(code.createdAt, green) : null,
+    tokens: used.length ? {
+      main: counters(used.filter((u) => !u.subagent)), subagent: counters(used.filter((u) => u.subagent)),
+      byModel: Object.fromEntries(Object.entries(byModel).map(([m, rows]) => [m, counters(rows)])),
+    } : null,
+  };
+}
+
+function metrics({ changes, prs, ci, deploys, escapes, incomplete }) {
+  const none = (id, detail, value = '—') => ({ id, value, state: 'sin-datos', detail });
+  const ratio = (id, good, total, passes, { detail, unit }) => {
+    if (incomplete) return none(id, 'datos de GitHub incompletos');
+    if (!total) return none(id, `sin ${unit}`);
+    const pct = (good / total) * 100;
+    return { id, value: `${good} de ${total} (${Math.round(pct)} %)`, state: passes(pct) ? 'verde' : 'rojo', detail };
+  };
+  const covered = prs.filter((p) => !p.part && p.scenarios !== null);
+  const tokens = median(changes.filter((c) => c.end && c.tokens).map((c) => c.tokens.main.output + c.tokens.subagent.output));
+  const greens = median(changes.map((c) => c.greenMs).filter((v) => v !== null));
+  const finished = ci.filter((r) => r.conclusion === 'success' || r.conclusion === 'failure');
+  return [
+    { id: 'escapes', value: `${escapes.length} registrados`, state: escapes.length ? 'rojo' : 'verde', detail: 'registro manual' },
+    ratio('spec-coverage', covered.filter((p) => p.scenarios).length, covered.length, (p) => p === 100, { detail: 'PRs padre con escenarios en verde', unit: 'PRs padre evaluados por el bot' }),
+    none('tokens-pr', 'sin línea base', tokens === null ? '—' : `${num(tokens)} de salida (mediana por cambio cerrado)`),
+    none('pr-verde', 'sin línea base ni p95 de E2E', greens === null ? '—' : `${time(greens)} (mediana)`),
+    ratio('flaky', finished.filter((r) => r.conclusion === 'success' && r.attempt > 1).length, finished.length, (p) => p < 2, { detail: 'CI que pasa al relanzar', unit: 'corridas de CI' }),
+    none('falsos-positivos', 'los bloqueos de los hooks no se registran'),
+    none('fan-out', 'no hay ejecución sin fan-out con que comparar'),
+    ratio('deploys', deploys.filter((d) => d.ok).length, deploys.length, (p) => p >= 90, { detail: 'staging; proxy: job correcto, no mide rollback', unit: 'despliegues a staging' }),
+  ];
+}
+
+export function buildReport({ usage, waits, escapes, repos, sessionStats, since = null, change = null }) {
+  const after = (ts) => !since || Date.parse(ts) >= Date.parse(since);
+  const used = usage.filter((u) => after(u.ts));
+  const prs = repos.flatMap((r) => r.prs);
+  const ci = repos.flatMap((r) => r.ci);
+  prs.ci = ci;
+  const incomplete = repos.some((r) => r.errors.length);
+  const data = { usage: used, waits: waits.filter((w) => after(w.ts)), prs, incomplete };
+
+  const ids = new Set([...used.map((u) => u.change), ...prs.filter((p) => after(p.createdAt)).map((p) => p.change)].filter(Boolean));
+  const all = [...ids].map((id) => changeReport(id, data)).sort((a, b) => String(a.start).localeCompare(String(b.start)));
+
+  const total = sum(used.map((u) => u.output));
+  const warnings = repos.flatMap((r) => r.errors.map((e) => `${r.name}: ${e}`));
+  const { bad, lines, noOrigin } = sessionStats;
+  if (lines && bad === lines) warnings.push('Ninguna línea de sesión se pudo leer: el formato de las sesiones pudo cambiar.');
+  else if (bad) warnings.push(`${bad} línea(s) de sesión ilegibles.`);
+  if (noOrigin) warnings.push(`${noOrigin} sesión(es) antiguas sin datos de espera (no marcan los mensajes humanos).`);
+  warnings.push('Los merges que el agente hace con tu cuenta se cuentan como persona.');
+
+  return {
+    changes: change ? all.filter((c) => c.id === change) : all,
+    unattributedPct: total ? Math.round((sum(used.filter((u) => !u.change).map((u) => u.output)) / total) * 100) : null,
+    metrics: metrics({
+      changes: all, prs: prs.filter((p) => after(p.createdAt)), ci: ci.filter((r) => after(r.updatedAt)),
+      deploys: repos.flatMap((r) => r.deploys).filter((d) => after(d.at)), escapes: escapes.filter((e) => after(e.ts)), incomplete,
+    }),
+    warnings,
+  };
+}
+
+function time(value) {
+  if (value === null) return 'sin datos';
+  const minutes = Math.round(value / 60000);
+  const h = Math.floor(minutes / 60);
+  return h ? `${h} h ${minutes % 60} m` : `${minutes} m`;
+}
+
+function num(value) {
+  if (value >= 1e6) return `${(value / 1e6).toFixed(1)}M`;
+  return value >= 1e3 ? `${Math.round(value / 1e3)}k` : String(Math.round(value));
+}
+
+export function renderText(report) {
+  const out = [];
+  const row = (label, value) => out.push(`  ${label.padEnd(26)}${value}`);
+  for (const c of report.changes) {
+    out.push(`${c.id}${c.incomplete ? '   (incompleto: falló GitHub)' : ''}`);
+    row('Duración total', c.durationMs === null ? (c.end ? 'sin datos' : 'abierto') : time(c.durationMs));
+    if (c.tasks.length) row('Tareas', c.tasks.map((t) => `${t.part} ${time(t.ms)}`).join(' · '));
+    row('Aprobación del intent', time(c.intentWaitMs));
+    const w = c.turnWait;
+    row('Esperando tu respuesta', w ? `${time(w.totalMs)} en ${w.count} (mediana ${time(w.medianMs)}); ausencias: ${w.absences}` : 'sin datos');
+    row('PR verde', time(c.greenMs));
+    row('Merges', `bot ${c.merges.bot} · persona ${c.merges.person}`);
+    const t = c.tokens;
+    row('Tokens', t ? ['main', 'subagent'].map((k) => `${k === 'main' ? 'principal' : 'subagentes'}: entrada ${num(t[k].input)}, salida ${num(t[k].output)}, caché leída ${num(t[k].cacheRead)}, escrita ${num(t[k].cacheWrite)}`).join(`\n${' '.repeat(28)}`) : 'sin datos');
+    if (t) for (const [model, m] of Object.entries(t.byModel)) row(`  ${model}`, `salida ${num(m.output)}`);
+    out.push('');
+  }
+  if (!report.changes.length) out.push('Sin cambios en el período.', '');
+  out.push(`Sin atribuir: ${report.unattributedPct === null ? 'sin datos' : `${report.unattributedPct} % de los tokens de salida`}`, '', 'Métricas (§23)');
+  for (const m of report.metrics) out.push(`  ${m.state.padEnd(10)}${m.id.padEnd(18)}${m.value} — ${m.detail}`);
+  out.push('', 'Avisos', ...report.warnings.map((w) => `  - ${w}`));
+  return `${out.join('\n')}\n`;
+}

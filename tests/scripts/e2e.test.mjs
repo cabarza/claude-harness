@@ -21,6 +21,7 @@ case "$*" in
   "compose version"*) exit \${FAKE_VERSION_EXIT:-0} ;;
   *" build"*) exit \${FAKE_BUILD_EXIT:-0} ;;
   *" run "*)
+    echo "reports=$E2E_REPORTS_DIR" >> "$FAKE_LOG"
     echo "api=$(cat "$E2E_API_DIR/marca") app=$(cat "$E2E_APP_DIR/marca") schema=$(cat "$E2E_SCHEMA_DIR/marca")" >> "$FAKE_LOG"
     [ -n "$FAKE_JUNIT" ] && printf '%s' "$FAKE_JUNIT" > "$E2E_REPORTS_DIR/junit.xml"
     exit \${FAKE_RUN_EXIT:-0} ;;
@@ -43,7 +44,7 @@ const repos = (opts = { api: true, app: true }) => ({ api: repo('p-back', { pare
 async function e2e(rs, extraEnv = {}, argv) {
   const log = join(root, `log${n++}`);
   writeFileSync(log, '');
-  const env = { ...process.env, HARNESS_DOCKER_BIN: DOCKER, FAKE_LOG: log, FAKE_JUNIT: JUNIT, HARNESS_PROFILE: '', CLAUDE_CONFIG_DIR: join(root, 'nada'), ...extraEnv };
+  const env = { ...process.env, HARNESS_DOCKER_BIN: DOCKER, FAKE_LOG: log, FAKE_JUNIT: JUNIT, HARNESS_PROFILE: '', CLAUDE_CONFIG_DIR: join(root, 'nada'), XDG_CACHE_HOME: join(root, 'cache'), ...extraEnv };
   const f = fakeCtx(rs.app.dir, env);
   const code = await run(argv ?? ['run', '--change', ID, '--api', rs.api.dir, '--schema', rs.schema.dir, '--app', rs.app.dir], f.ctx);
   return { code, out: f.stdout, err: f.stderr, log: readFileSync(log, 'utf8') };
@@ -71,6 +72,10 @@ describe('harness e2e run', () => {
     assert.ok(lines.some((l) => l.includes(project) && / build$/.test(l)), res.log);
     assert.ok(lines.some((l) => l.includes(project) && / run --rm -T e2e$/.test(l)), res.log);
     assert.ok(lines.some((l) => l.includes(project) && l.endsWith('down -v --remove-orphans --rmi local')), res.log);
+  });
+  test('el volumen de reportes va en la caché del usuario: Docker Desktop no comparte /tmp', async () => {
+    const res = await e2e(repos());
+    assert.match(res.log, new RegExp(`reports=${join(root, 'cache', 'harness', 'e2e')}/`));
   });
   test('árbol sucio en una rama padre: sale 1 sin levantar nada', async () => {
     const rs = repos();

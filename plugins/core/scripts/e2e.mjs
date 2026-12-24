@@ -2,7 +2,7 @@
 // No corre en hooks ni en la CI. El ambiente sale del compose.e2e.yaml del repo del front (rol app).
 import { spawnSync, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { git, refExists } from '../lib/git.mjs';
 import { codeHash, e2eEvidencePath, readE2eEvidence, EVIDENCE_DIR } from '../lib/evidence.mjs';
@@ -100,7 +100,10 @@ function runE2e(ctx, o) {
   const picked = Object.entries(repoDirs(ctx, o)).map(([role, dir]) => ({ role, ...pick(dir, branch) }));
   if (!picked.some((p) => p.parent)) return fail(`ningún repo tiene la rama ${branch}: no hay dónde dejar la evidencia.`);
 
-  const work = mkdtempSync(join(tmpdir(), 'harness-e2e-'));
+  // Bajo la caché del usuario y no en /tmp: Docker Desktop solo comparte con los contenedores carpetas como el home.
+  const cache = join(ctx.env.XDG_CACHE_HOME || join(ctx.env.HOME || homedir(), '.cache'), 'harness', 'e2e');
+  mkdirSync(cache, { recursive: true });
+  const work = mkdtempSync(join(cache, `${o.change}-`));
   const reports = join(work, 'reports');
   mkdirSync(reports);
   let ok = false;

@@ -18,8 +18,8 @@ const HELP = `Uso: harness sync [<repo>...] [--version X.Y.Z] [--base develop] [
 
 Alinea los repos con la versión del harness: re-renderiza merge-bot.yml, intent-approval.yml, infra-apply.yml,
 infra-plan.yml, guard-direct-push.yml y pr-signal.yml desde las plantillas (si el repo ya los tiene; pr-signal.yml se
-agrega donde haya merge-bot.yml); deja ci.yml solo en PR hacia
-develop o main, borra pr-title.yml, ajusta tracker-sync.yml, fija target-branch: main en release-please.yml y sube el pin \`ref: vX.Y.Z\` del checkout de claude-harness en el resto de workflows.
+agrega donde haya merge-bot.yml); deja ci.yml, image.yml y web.yml
+con PR solo hacia develop o main, borra pr-title.yml, ajusta tracker-sync.yml, fija target-branch: main en release-please.yml y sube el pin \`ref: vX.Y.Z\` del checkout de claude-harness en el resto de workflows.
 Compara contra origin/<base>, no contra tu árbol de trabajo.
 
   <repo>...          directorios de los repos; sin ellos, los del proyecto activo (HARNESS_PROFILE)
@@ -60,6 +60,13 @@ function trim(path, text, warnings) {
   if (name === 'ci.yml') {
     if (OLD_ON.test(text)) return text.replace(OLD_ON, (_, rest) => `on:\n  pull_request:\n    branches: [develop, main]\n${rest}`);
     if (!NEW_ON.test(text)) warnings.push(`${path}: disparadores propios, no se tocan; revísalos a mano (la CI debe correr solo en PR hacia develop o main)`);
+  }
+  if (name === 'image.yml' || name === 'web.yml') {
+    // Workflows propios del repo que construyen en cada PR: el PR hijo ya se verifica en local.
+    if (/^  pull_request:\n(?! {3})/m.test(text)) return text.replace(/^  pull_request:\n/m, '  pull_request:\n    branches: [develop, main]\n');
+    if (/^  pull_request:/m.test(text) && !/^  pull_request:\n(?:    .*\n)*?    branches: \[develop, main\]/m.test(text)) {
+      warnings.push(`${path}: pull_request con filtros propios, no se toca; limítalo a PR hacia develop o main`);
+    }
   }
   if (name === 'pr-title.yml') {
     if (text.includes('action-semantic-pull-request')) return null; // el título lo valida merge-gate

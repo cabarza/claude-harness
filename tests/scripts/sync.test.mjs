@@ -127,6 +127,20 @@ describe('harness sync', () => {
       assert.deepEqual(changesOf({ '.github/workflows/release-please.yml': 'uses: googleapis/release-please-action@abc\n' }, warnings), {});
       assert.match(warnings.join(), /release-please\.yml.*target-branch/);
     });
+    test('image.yml y web.yml: el build de PR queda solo hacia develop o main; idempotente', () => {
+      const IMAGE = 'on:\n  pull_request:\n  push:\n    branches: [develop]\npermissions:\n  contents: read\n';
+      const WEB = 'on:\n  push:\n    branches: [develop]\n  pull_request:\npermissions:\n  contents: read\n';
+      for (const [file, text] of [['image.yml', IMAGE], ['web.yml', WEB]]) {
+        const out = changesOf({ [`.github/workflows/${file}`]: text })[file];
+        assert.equal(out, text.replace('  pull_request:\n', '  pull_request:\n    branches: [develop, main]\n'));
+        assert.deepEqual(changesOf({ [`.github/workflows/${file}`]: out }), {});
+      }
+    });
+    test('image.yml con pull_request propio (paths) no se toca y avisa', () => {
+      const warnings = [];
+      assert.deepEqual(changesOf({ '.github/workflows/image.yml': 'on:\n  pull_request:\n    paths: [Dockerfile]\njobs: {}\n' }, warnings), {});
+      assert.match(warnings.join(), /image\.yml/);
+    });
     test('--apply borra pr-title.yml con git rm', async () => {
       const a = repo({ '.github/workflows/pr-title.yml': 'uses: amannn/action-semantic-pull-request@abc\n', 'README.md': 'x' });
       const f = fakeCtx(root, { HARNESS_GH_BIN: fakeGh(join(root, 'gh3.log')) });

@@ -4,6 +4,7 @@ import { join, resolve, relative } from 'node:path';
 import { parseCli, UsageError, writeJson, walk, toPosix, globToRegExp } from './_util.mjs';
 import { loadProfile } from '../lib/engagement.mjs';
 import { resolveProject, specsRoot } from '../lib/project.mjs';
+import { freshE2eCases } from '../lib/evidence.mjs';
 
 const HELP = `Uso: harness spec-coverage [--specs <dir|glob>] [--reports <dir|glob>] [--change <id>] [--json]
 
@@ -138,6 +139,8 @@ export async function run(argv, ctx) {
   const testcases = reportFiles.flatMap((f) => {
     try { return parseJUnit(readFileSync(f, 'utf8')); } catch { return []; }
   });
+  // El JUnit del E2E local no queda en el repo: sus casos salen de la evidencia commiteada.
+  if (opts.change) testcases.push(...freshE2eCases(cwd, opts.change));
   const cov = computeCoverage({ scenarios, testcases });
   const ok = cov.missing.length === 0 && cov.failing.length === 0;
   const pct = scenarios.length ? Math.floor((cov.covered.length / scenarios.length) * 100) : 100;

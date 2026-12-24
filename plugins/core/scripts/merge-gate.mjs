@@ -84,7 +84,7 @@ export function repoInfo(cwd) {
 }
 
 /** ¿La base del PR exige E2E? Se lee de la base: un PR no puede apagar su propia exigencia. */
-const e2eRequired = (cwd, base) => /^e2e:[ \t]*required[ \t]*(#.*)?$/m.test(git(['show', `${base}:.harness/client.yaml`], { cwd, allowFail: true }) ?? '');
+const e2eRequired = (cwd, base) => /^e2e:[ \t]*["']?required["']?[ \t]*(#.*)?\r?$/m.test(git(['show', `${base}:.harness/client.yaml`], { cwd, allowFail: true }) ?? '');
 
 /** ¿Algún test de e2e/ en HEAD nombra el escenario? */
 const inE2eTests = (cwd, id) => git(['grep', '-q', '-E', `${id}([^0-9-]|-[^0-9]|$)`, 'HEAD', '--', 'e2e/*.spec.ts', 'e2e/*.test.ts'], { cwd, allowFail: true }) !== null;

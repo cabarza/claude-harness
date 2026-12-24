@@ -19,6 +19,7 @@ writeFileSync(DOCKER, `#!/bin/sh
 echo "$*" >> "$FAKE_LOG"
 case "$*" in
   "compose version"*) exit \${FAKE_VERSION_EXIT:-0} ;;
+  info*) exit \${FAKE_INFO_EXIT:-0} ;;
   *" build"*) exit \${FAKE_BUILD_EXIT:-0} ;;
   *" run "*)
     echo "reports=$E2E_REPORTS_DIR" >> "$FAKE_LOG"
@@ -153,6 +154,22 @@ describe('harness e2e run', () => {
       assert.match(res.err, /Docker/);
       assert.equal(evidence(rs.app.dir), null);
     }
+  });
+  test('Docker apagado (compose responde, el daemon no): lo dice y no construye nada', async () => {
+    const res = await e2e(repos(), { FAKE_INFO_EXIT: '1' });
+    assert.equal(res.code, 1);
+    assert.match(res.err, /encendido/);
+    assert.doesNotMatch(res.log, / build/);
+  });
+  test('rama padre ya integrada en develop: se prueba develop y no recibe evidencia', async () => {
+    const rs = repos();
+    rs.api.run('switch', '-q', 'develop');
+    rs.api.run('merge', '-q', '--no-ff', '-m', 'merge', PARENT);
+    rs.api.write('marca', 'develop-nuevo'); rs.api.commit('feat: después');
+    const res = await e2e(rs);
+    assert.equal(res.code, 0, res.err);
+    assert.match(res.log, /api=develop-nuevo app=padre/);
+    assert.equal(evidence(rs.api.dir), null);
   });
   test('uso: falta --change o el subcomando', async () => {
     const rs = repos();

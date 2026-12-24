@@ -492,7 +492,7 @@ describe('repo de infra: el bot no mergea lo que esquive el plan-gate (S6)', () 
 });
 
 describe('merge-gate: e2e required', () => {
-  const client = (e2e) => `repo:\n  name: tienda-back\n  role: api\n${e2e ? 'e2e: required\n' : ''}`;
+  const client = (e2e) => `repo:\n  name: tienda-back\n  role: api\n${e2e ? `${e2e === true ? 'e2e: required' : e2e}\n` : ''}`;
   /** Repo cuya base (develop y rama padre) declara o no `e2e: required`; queda en `head`. */
   function appRepo({ head = `feature/${ID}`, required = true, changes = {} } = {}) {
     const r = tmpRepo({ files: { 'src/carrito/.keep': '', '.harness/client.yaml': client(required) } });
@@ -537,6 +537,13 @@ describe('merge-gate: e2e required', () => {
     junit(r.dir, [['SC-TND-7-1', 'passed']]);
     const res = await parent(r, h, ['--reports', 'reports']);
     assert.equal(res.decision, 'merge', JSON.stringify(res.items));
+  });
+  test('e2e: required entre comillas o con CRLF también exige', async () => {
+    const h = await hub();
+    for (const line of ['e2e: "required"', "e2e: 'required'  # nota", 'e2e: required\r']) {
+      const r = appRepo({ required: line });
+      assert.ok(failed(await parent(r, h)).includes('e2e'), JSON.stringify(line));
+    }
   });
   test('un PR que quita e2e: required sigue exigiéndolo', async () => {
     const h = await hub();

@@ -36,3 +36,9 @@ export function readE2eEvidence(cwd, changeId) {
     return e?.version === 1 && e.repos && typeof e.repos === 'object' && Array.isArray(e.cases) && e.cases.length ? e : null;
   } catch { return null; }
 }
+
+/** Casos del E2E commiteado si corresponde al código de HEAD (de este repo, sea cual sea su nombre); si no, []. */
+export function freshE2eCases(cwd, changeId) {
+  const e = readE2eEvidence(cwd, changeId);
+  return e && Object.values(e.repos).includes(codeHash(cwd)) ? e.cases : [];
+}

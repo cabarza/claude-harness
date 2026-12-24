@@ -43,10 +43,13 @@ function pick(dir, branch) {
   git(['fetch', '-q', 'origin'], { cwd: root, allowFail: true });
   const local = refExists(`refs/heads/${branch}`, root);
   const remote = refExists(`refs/remotes/origin/${branch}`, root);
-  if (!local && !remote) {
-    const ref = ['refs/remotes/origin/develop', 'refs/heads/develop'].find((r) => refExists(r, root));
-    if (!ref) throw new Error(`${root}: no tiene ${branch} ni develop.`);
-    return { root, ref, parent: null };
+  const develop = ['refs/remotes/origin/develop', 'refs/heads/develop'].find((r) => refExists(r, root));
+  // Una rama padre ya integrada quedó atrás: lo vigente es develop, y ahí no va evidencia.
+  const merged = (ref) => develop && git(['merge-base', '--is-ancestor', ref, develop], { cwd: root, allowFail: true }) !== null;
+  const open = [local && `refs/heads/${branch}`, remote && `refs/remotes/origin/${branch}`].filter((r) => r && !merged(r));
+  if (!open.length) {
+    if (!develop) throw new Error(`${root}: no tiene ${branch} ni develop.`);
+    return { root, ref: develop, parent: null };
   }
   const fix = `git -C ${root} switch ${branch}`;
   if (!local) throw new Error(`${root}: ${branch} solo está en origin. Ábrela con \`${fix}\`.`);
@@ -94,11 +97,13 @@ function runE2e(ctx, o) {
   const fail = (msg) => { ctx.stderr.write(`harness e2e: ${msg}\n`); return 1; };
   const bin = ctx.env.HARNESS_DOCKER_BIN || 'docker';
   const probe = spawnSync(bin, ['compose', 'version'], { env: ctx.env, stdio: 'ignore' });
-  if (probe.error || probe.status !== 0) return fail('no puedo usar Docker con Compose (`docker compose version` falló). ¿Está encendido Docker?');
+  if (probe.error || probe.status !== 0) return fail('no puedo usar Docker con Compose (`docker compose version` falló). ¿Está instalado Docker?');
+  // `compose version` es solo del cliente: responde aunque el daemon esté caído.
+  if (spawnSync(bin, ['info', '--format', '{{.ServerVersion}}'], { env: ctx.env, stdio: 'ignore' }).status !== 0) return fail('Docker no responde (`docker info` falló). ¿Está encendido?');
 
   const branch = `feature/${o.change}`;
   const picked = Object.entries(repoDirs(ctx, o)).map(([role, dir]) => ({ role, ...pick(dir, branch) }));
-  if (!picked.some((p) => p.parent)) return fail(`ningún repo tiene la rama ${branch}: no hay dónde dejar la evidencia.`);
+  if (!picked.some((p) => p.parent)) return fail(`ningún repo tiene la rama ${branch} con cambios sin integrar en develop: no hay dónde dejar la evidencia.`);
 
   // Bajo la caché del usuario y no en /tmp: Docker Desktop solo comparte con los contenedores carpetas como el home.
   const cache = join(ctx.env.XDG_CACHE_HOME || join(ctx.env.HOME || homedir(), '.cache'), 'harness', 'e2e');

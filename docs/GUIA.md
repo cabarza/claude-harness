@@ -398,9 +398,10 @@ harness e2e report --change PBK-126-crear-olla-en-borrador  # tabla para el cuer
 ```
 
 - Los repos salen del perfil (`project.repos`, roles `api`, `schema` y `app`) o de `--api`, `--schema` y `--app`.
-- Cada repo se prueba en `feature/<id>` si existe (árbol limpio, abierta en un worktree y al día con `origin`); si no, en `develop`.
+- Cada repo se prueba en `feature/<id>` si existe (árbol limpio, abierta en un worktree y al día con `origin`); si no (o si ya está integrada), en `develop`.
 - El ambiente es `compose.e2e.yaml` y `e2e/` del repo del front (plantilla `expo`). No publica puertos; los correos se leen de Mailpit.
 - Activa la exigencia por repo con `e2e: required` (primer nivel) en `.harness/client.yaml`. El gate la lee de la rama base, así que rige desde el PR siguiente al que la agrega.
+- Cada gate compara solo la huella de su repo. Actívalo en **todos** los repos que entran en el ambiente: si solo lo tiene el front, un change solo de API o de esquema llega a `develop` sin E2E.
 - Con ella, el PR a `develop` necesita la evidencia vigente y sin casos fallidos. En los PR hijos, un escenario que solo prueba `e2e/` queda diferido al padre.
 - Si falla, las trazas quedan en la carpeta que indica el mensaje. `--keep` deja el ambiente arriba para depurar.
 

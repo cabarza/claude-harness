@@ -50,10 +50,40 @@ describe('merge-bot.yml', () => {
     assert.match(y, /timeout-minutes: \d+/);
     assert.doesNotMatch(y, /secrets\.|uses:/);
   });
-  test('el bot escucha a ci cuando termina y a pr-signal cuando se pide, solo de este repo', () => {
-    assert.match(YML, /workflow_run:\n    workflows: \[ci, pr-signal\]\n(    #.*\n)*    types: \[requested, completed\]/);
-    const cond = /github\.event\.workflow_run\.head_repository\.full_name == github\.repository && \(\(github\.event\.workflow_run\.name == 'ci' && github\.event\.action == 'completed'\) \|\| \(github\.event\.workflow_run\.name == 'pr-signal' && github\.event\.action == 'requested'\)\)/g;
+  test('el bot escucha a ci, image, web e infra-plan cuando terminan y a pr-signal cuando se pide, solo de este repo', () => {
+    // Si image termina después de ci, nadie más avisa: el PR padre quedaba en «esperando checks» para siempre.
+    assert.match(YML, /workflow_run:\n    workflows: \[ci, image, web, infra-plan, pr-signal\]\n(    #.*\n)*    types: \[requested, completed\]/);
+    const cond = /github\.event\.workflow_run\.head_repository\.full_name == github\.repository && \(\(github\.event\.workflow_run\.name != 'pr-signal' && github\.event\.action == 'completed'\) \|\| \(github\.event\.workflow_run\.name == 'pr-signal' && github\.event\.action == 'requested'\)\)/g;
     assert.equal([...YML.matchAll(cond)].length, 2, 'en apagado y en evaluate');
+  });
+  describe('un check repetido en otra corrida', () => {
+    const env = { INPUT_PR: '7', RUN_PR: '', RUN_SHA: '' };
+    const at = (run, startedAt, conclusion, extra = {}) => ({ ...check('ci', conclusion), name: 'verify', startedAt, detailsUrl: `https://github.com/o/r/actions/runs/${run}/job/${run}9`, ...extra });
+    const checks = (...c) => runStep('Hechos del PR', { pr: pr(c), env }).out.checks;
+    const OLD = '2026-01-01T10:00:00Z', NEW = '2026-01-01T11:00:00Z';
+    test('una falla ya superada por una corrida posterior en verde no bloquea', () => {
+      assert.equal(checks(at(1, OLD, 'FAILURE'), at(2, NEW, 'SUCCESS')), 'green');
+      assert.equal(checks(at(2, NEW, 'SUCCESS'), at(1, OLD, 'FAILURE')), 'green', 'sin depender del orden');
+    });
+    test('una falla posterior a un verde bloquea, aunque sea un reintento de la corrida antigua', () => {
+      assert.equal(checks(at(1, OLD, 'SUCCESS'), at(2, NEW, 'FAILURE')), 'red');
+      assert.equal(checks(at(1, NEW, 'FAILURE'), at(2, OLD, 'SUCCESS')), 'red');
+    });
+    test('solo un verde del mismo check y workflow en otra corrida supera la falla', () => {
+      assert.equal(checks(at(1, OLD, 'FAILURE'), at(2, NEW, 'SKIPPED')), 'red');
+      assert.equal(checks(at(1, OLD, 'FAILURE'), at(2, NEW, 'SUCCESS', { name: 'lint' })), 'red');
+      assert.equal(checks(at(1, OLD, 'FAILURE'), at(2, NEW, 'SUCCESS', { workflowName: 'web' })), 'red');
+      assert.equal(checks(at(1, OLD, 'FAILURE'), at(1, NEW, 'SUCCESS')), 'red', 'misma corrida: son dos jobs');
+    });
+    test('con la corrida nueva aún en curso no se mergea', () => {
+      const running = at(2, NEW, '', { status: 'IN_PROGRESS' });
+      assert.equal(checks(at(1, OLD, 'SUCCESS'), running), 'pending');
+      assert.notEqual(checks(at(1, OLD, 'FAILURE'), running), 'green');
+    });
+    test('un estado externo en rojo o un check sin URL de corrida nunca se da por superado', () => {
+      assert.equal(checks({ __typename: 'StatusContext', context: 'x', state: 'FAILURE', startedAt: OLD }, at(2, NEW, 'SUCCESS')), 'red');
+      assert.equal(checks(at(1, OLD, 'FAILURE', { detailsUrl: 'https://ext.invalid/1' }), at(2, NEW, 'SUCCESS')), 'red');
+    });
   });
   test('solo compiten las corridas que evalúan: una corrida saltada no cancela la evaluación en curso', () => {
     // pr-signal dispara requested y, al instante, completed; con concurrency del workflow, la segunda cancelaba la primera.

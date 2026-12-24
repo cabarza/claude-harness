@@ -16,8 +16,9 @@
 name: merge-bot
 on:
   workflow_run:
-    workflows: [ci, pr-signal]
-    # ci interesa cuando termina; pr-signal (job siempre saltado), cuando se pide.
+    workflows: [ci, image, web, infra-plan, pr-signal]
+    # Los que corren en el PR interesan cuando terminan: el último en terminar es el que encuentra todo en verde. Los
+    # nombres que el repo no tenga se ignoran. pr-signal (job siempre saltado) interesa cuando se pide.
     types: [requested, completed]
   workflow_dispatch:
     inputs:
@@ -29,7 +30,7 @@ permissions:
 jobs:
   # Sin esto, con MERGE_BOT_ENABLED distinto de true el job principal se salta sin decir nada.
   apagado:
-    if: vars.MERGE_BOT_ENABLED != 'true' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.full_name == github.repository && ((github.event.workflow_run.name == 'ci' && github.event.action == 'completed') || (github.event.workflow_run.name == 'pr-signal' && github.event.action == 'requested'))))
+    if: vars.MERGE_BOT_ENABLED != 'true' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.full_name == github.repository && ((github.event.workflow_run.name != 'pr-signal' && github.event.action == 'completed') || (github.event.workflow_run.name == 'pr-signal' && github.event.action == 'requested'))))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -50,7 +51,7 @@ jobs:
     concurrency:
       group: merge-bot-${{ github.event.workflow_run.head_branch || inputs.pr }}
       cancel-in-progress: true
-    if: vars.MERGE_BOT_ENABLED == 'true' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.full_name == github.repository && ((github.event.workflow_run.name == 'ci' && github.event.action == 'completed') || (github.event.workflow_run.name == 'pr-signal' && github.event.action == 'requested'))))
+    if: vars.MERGE_BOT_ENABLED == 'true' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.full_name == github.repository && ((github.event.workflow_run.name != 'pr-signal' && github.event.action == 'completed') || (github.event.workflow_run.name == 'pr-signal' && github.event.action == 'requested'))))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # gh corre también antes del checkout: sin esto no sabe en qué repo está.
@@ -100,8 +101,15 @@ jobs:
           head=$(jq -r .headRefName pr.json); base=$(jq -r .baseRefName pr.json)
           # Solo las ramas de un change tienen intent en el hub; buscar otra allí hacía fallar el checkout.
           if [[ "$head" != feature/* ]]; then skip "El PR #$n no es de un change (feature/…): lo mergea una persona."; fi
-          # Los checks de este mismo workflow no cuentan.
-          checks=$(jq -r '[.statusCheckRollup[] | select((.workflowName // "") | IN("merge-bot", "pr-signal") | not) |
+          # Los checks de este mismo workflow no cuentan. GitHub también lista las corridas antiguas del mismo commit (p. ej. la
+          # de antes de poner un label): una falla se descarta solo si el mismo check pasó después en otra corrida.
+          checks=$(jq -r 'def run: (.detailsUrl // "") | (capture("/actions/runs/(?<id>[0-9]+)") | .id) // null;
+            [.statusCheckRollup[] | select((.workflowName // "") | IN("merge-bot", "pr-signal") | not)] as $all |
+            [$all[] | . as $c | select(any($all[]; $c.__typename == "CheckRun" and .__typename == "CheckRun"
+              and $c.status == "COMPLETED" and .conclusion == "SUCCESS"
+              and .workflowName == $c.workflowName and .name == $c.name
+              and ($c | run) != null and run != null and run != ($c | run)
+              and (.startedAt // "") > ($c.startedAt // "")) | not) |
             if .__typename == "StatusContext" then (if .state == "SUCCESS" then "ok" elif .state == "PENDING" then "pending" else "red" end)
             elif .status != "COMPLETED" then "pending"
             elif (.conclusion | IN("SUCCESS","SKIPPED","NEUTRAL")) then "ok" else "red" end]

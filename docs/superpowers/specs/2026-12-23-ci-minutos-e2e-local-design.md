@@ -68,8 +68,8 @@ Sobre los mismos 2.874 minutos:
 `harness evidence run` exige el árbol limpio, corre `task ci` y, si pasa, escribe
 `.harness/evidence/<rama>.json` con la huella del código (`git ls-tree -r HEAD` sin `.harness/evidence/`), la fecha y
 los casos de los JUnit de esa corrida (nombre y estado). El merge bot, en un PR hijo → padre, bloquea si falta el
-archivo o la huella no coincide, y cuenta esos casos para los escenarios. El bot se dispara con `pull_request_target`,
-que desde diciembre de 2025 toma el workflow de la rama por defecto.
+archivo o la huella no coincide, y cuenta esos casos para los escenarios. El bot se entera de los PR hijos con `pr-signal.yml`
+(los proyectos prohíben `pull_request_target`).
 
 En el PR padre → `develop` el bot exige que la CI haya corrido de verdad: sin checks no hay merge.
 

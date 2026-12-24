@@ -55,6 +55,12 @@ describe('merge-bot.yml', () => {
     const cond = /github\.event\.workflow_run\.head_repository\.full_name == github\.repository && \(\(github\.event\.workflow_run\.name == 'ci' && github\.event\.action == 'completed'\) \|\| \(github\.event\.workflow_run\.name == 'pr-signal' && github\.event\.action == 'requested'\)\)/g;
     assert.equal([...YML.matchAll(cond)].length, 2, 'en apagado y en evaluate');
   });
+  test('solo compiten las corridas que evalúan: una corrida saltada no cancela la evaluación en curso', () => {
+    // pr-signal dispara requested y, al instante, completed; con concurrency del workflow, la segunda cancelaba la primera.
+    assert.doesNotMatch(YML, /^concurrency:/m);
+    const evaluate = /\n  evaluate:\n([\s\S]*)$/.exec(YML)[1];
+    assert.match(evaluate, /^    concurrency:\n      group: merge-bot-\$\{\{ github\.event\.workflow_run\.head_branch \|\| inputs\.pr \}\}\n      cancel-in-progress: true$/m);
+  });
   test('sin caché de paquetes y sin ejecutar nada del PR', () => {
     assert.match(YML, /package-manager-cache: false/);
     assert.match(YML, /rm -rf \.harness-cli \.hub/);

@@ -16,7 +16,7 @@ const HELP = `Uso: harness evidence <run|check> [--branch <rama>]
 `;
 
 /** Cambios sin commitear, sin contar la propia evidencia. */
-const dirty = (cwd) => git(['status', '--porcelain', '--untracked-files=all', '--no-renames'], { cwd })
+export const dirty = (cwd) => git(['status', '--porcelain', '--untracked-files=all', '--no-renames'], { cwd })
   .split('\n').filter(Boolean).map((l) => l.slice(3)).filter((p) => !isEvidence(p));
 
 /** mtime de un archivo recién creado: mismo reloj que usará `task ci` al escribir los reportes. */

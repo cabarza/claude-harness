@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { extractScenarios, parseJUnit, computeCoverage, run } from '../../plugins/core/scripts/spec-coverage.mjs';
 import { fakeCtx } from '../helpers/fake-ctx.mjs';
+import { tmpRepo } from '../helpers/tmp-repo.mjs';
+import { codeHash, e2eEvidencePath } from '../../plugins/core/lib/evidence.mjs';
 
 describe('extractScenarios', () => {
   test('IDs únicos en orden', () => {
@@ -138,4 +140,16 @@ describe('spec-coverage con repo hub (§29 P1)', () => {
     assert.equal(code, 0, f.stdout + f.stderr);
     rmSync(root, { recursive: true, force: true });
   });
+});
+
+test('--change suma los casos del E2E local mientras la evidencia esté vigente', async () => {
+  const r = tmpRepo({ files: { 'openspec/changes/X-1-a/specs/s/spec.md': '#### Scenario: SC-X-1-1 recorrido\n', 'src/a.js': '1' } });
+  const go = async () => { const f = fakeCtx(r.dir, {}); return { code: await run(['--change', 'X-1-a'], f.ctx), out: f.stdout }; };
+  assert.equal((await go()).code, 1);
+  r.write(e2eEvidencePath('X-1-a'), JSON.stringify({ version: 1, at: 'x', repos: { front: codeHash(r.dir) }, cases: [{ name: 'SC-X-1-1 ok', status: 'passed', seconds: 1 }] }));
+  r.commit('chore: evidencia e2e');
+  assert.equal((await go()).code, 0, (await go()).out);
+  r.write('src/a.js', '2'); r.commit();
+  assert.equal((await go()).code, 1, 'vencida no cuenta');
+  r.cleanup();
 });

@@ -25,6 +25,7 @@ const COMMANDS = {
   env: 'env.mjs',
   'plan-gate': 'plan-gate.mjs',
   evidence: 'evidence.mjs',
+  e2e: 'e2e.mjs',
 };
 
 function usage() {

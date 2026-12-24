@@ -1,0 +1,75 @@
+# Ambiente efímero de E2E: la aplicación completa, con datos sintéticos. Lo levanta `harness e2e run` y lo destruye al
+# terminar; ningún puerto sale al host. Agrega aquí las variables que tu API exija para arrancar (solo valores de prueba).
+services:
+  db:
+    image: docker.io/library/postgres:17-alpine
+    environment: { POSTGRES_DB: app, POSTGRES_USER: app, POSTGRES_PASSWORD: e2e-only }
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U app"], interval: 2s, retries: 30 }
+
+  migrate:
+    build: "${E2E_SCHEMA_DIR:?}"
+    depends_on: { db: { condition: service_healthy } }
+    command: ["--url=jdbc:postgresql://db:5432/app", "--username=app", "--password=e2e-only", "--changelog-file=changelog/db.changelog-e2e.yaml", "--contexts=e2e", "update"]
+
+  minio:
+    image: cgr.dev/chainguard/minio@sha256:3eca1c5c75b305c0e37c68409620bfce0b3535927ff0fd948992b238e9edc7c1
+    command: ["server", "/data"]
+    environment: { MINIO_ROOT_USER: minio-e2e-only, MINIO_ROOT_PASSWORD: minio-e2e-only }
+    healthcheck:
+      # La imagen no trae curl ni mc: GET /minio/health/live con /dev/tcp de bash.
+      test: ["CMD", "/bin/bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /minio/health/live HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && read -r l <&3 && [[ $$l == *200* ]]"]
+      interval: 2s
+      retries: 30
+
+  createbuckets:
+    image: cgr.dev/chainguard/minio-client@sha256:2779507f960ba2ecf2a1235a9259c9bd16c57c5203d8fc2959155c3ad6c8ed44
+    depends_on: { minio: { condition: service_healthy } }
+    environment: { MC_HOST_local: "http://minio-e2e-only:minio-e2e-only@minio:9000" }
+    command: ["mb", "--ignore-existing", "local/e2e"]
+
+  mailpit:
+    image: docker.io/axllent/mailpit:v1.21.8
+    healthcheck: { test: ["CMD", "/mailpit", "readyz"], interval: 2s, retries: 30 }
+
+  api:
+    build: "${E2E_API_DIR:?}"
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      createbuckets: { condition: service_completed_successfully }
+      mailpit: { condition: service_healthy }
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://app:e2e-only@db:5432/app
+      S3_ENDPOINT: http://minio:9000
+      S3_REGION: us-east-1
+      S3_BUCKET: e2e
+      S3_ACCESS_KEY_ID: minio-e2e-only
+      S3_SECRET_ACCESS_KEY: minio-e2e-only
+      S3_FORCE_PATH_STYLE: "true"
+      CORS_ORIGINS: http://localhost:8081
+      APP_BASE_URL: http://localhost:8081
+      EMAIL_FROM: no-reply@localhost
+      EMAIL_TRANSPORT: smtp
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      JWT_SECRET: e2e-only-jwt-secret-0123456789abcdef
+      TOKEN_HMAC_KEY: e2e-only-hmac-key-0123456789abcdef
+    healthcheck: { test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3000/health"], interval: 2s, retries: 30 }
+
+  # Front exportado y servido como en producción. El 3000 reenvía a la API: el navegador ve los mismos orígenes
+  # (localhost:8081 y localhost:3000) que en desarrollo, sin publicar puertos.
+  web:
+    build:
+      context: "${E2E_APP_DIR:?}"
+      dockerfile: e2e/web.Dockerfile
+      args: { EXPO_PUBLIC_API_URL: "http://localhost:3000" }
+    depends_on: { api: { condition: service_healthy } }
+    healthcheck: { test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8081/"], interval: 2s, retries: 30 }
+
+  e2e:
+    build: "${E2E_APP_DIR:?}/e2e"
+    network_mode: "service:web"
+    depends_on: { web: { condition: service_healthy } }
+    user: "${E2E_UID:-1000}:${E2E_GID:-1000}"   # las trazas quedan a nombre de quien corre el comando
+    environment: { HOME: /tmp, MAILPIT_URL: "http://mailpit:8025" }
+    volumes: ["${E2E_REPORTS_DIR:?}:/reports"]

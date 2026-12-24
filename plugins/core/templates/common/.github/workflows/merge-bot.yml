@@ -26,9 +26,6 @@ on:
         required: true
 permissions:
   contents: read
-concurrency:
-  group: merge-bot-${{ github.event.workflow_run.head_branch || inputs.pr }}
-  cancel-in-progress: true
 jobs:
   # Sin esto, con MERGE_BOT_ENABLED distinto de true el job principal se salta sin decir nada.
   apagado:
@@ -48,6 +45,11 @@ jobs:
           # Una corrida manual pide una evaluación explícita: que falle en vez de aparentar éxito.
           if [ "$EVENT" = "workflow_dispatch" ]; then echo "::error::$msg"; exit 1; fi
   evaluate:
+    # La concurrencia va en el job y no en el workflow: pr-signal dispara `requested` y, al instante, `completed`; esa
+    # segunda corrida (saltada) cancelaba la evaluación. Un job saltado no entra al grupo.
+    concurrency:
+      group: merge-bot-${{ github.event.workflow_run.head_branch || inputs.pr }}
+      cancel-in-progress: true
     if: vars.MERGE_BOT_ENABLED == 'true' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.full_name == github.repository && ((github.event.workflow_run.name == 'ci' && github.event.action == 'completed') || (github.event.workflow_run.name == 'pr-signal' && github.event.action == 'requested'))))
     runs-on: ubuntu-latest
     timeout-minutes: 15

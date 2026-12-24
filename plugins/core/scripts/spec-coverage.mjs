@@ -35,15 +35,15 @@ function attrs(src) {
   return out;
 }
 
-/** Parser JUnit mínimo: [{name, classname, status: passed|failed|skipped}]. */
-export function parseJUnit(xml) {
+/** Parser JUnit mínimo: [{name, classname, status: passed|failed|skipped}]; con `time`, también `seconds`. */
+export function parseJUnit(xml, { time = false } = {}) {
   const clean = String(xml).replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '').replace(/<!--[\s\S]*?-->/g, '');
   const cases = [];
   for (const m of clean.matchAll(/<testcase\b([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase\s*>)/g)) {
     const a = attrs(m[1]);
     const body = m[2] ?? '';
     const status = /<(failure|error)\b/.test(body) ? 'failed' : /<skipped\b/.test(body) ? 'skipped' : 'passed';
-    cases.push({ name: a.name ?? '', classname: a.classname ?? '', status });
+    cases.push({ name: a.name ?? '', classname: a.classname ?? '', status, ...(time ? { seconds: Number(a.time) || 0 } : {}) });
   }
   return cases;
 }

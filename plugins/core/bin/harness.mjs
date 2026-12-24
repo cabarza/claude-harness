@@ -26,6 +26,7 @@ const COMMANDS = {
   'plan-gate': 'plan-gate.mjs',
   evidence: 'evidence.mjs',
   e2e: 'e2e.mjs',
+  metrics: 'metrics.mjs',
 };
 
 function usage() {

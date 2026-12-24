@@ -1,6 +1,6 @@
 # `harness metrics`: diseño
 
-Fecha: 2026-12-24. Estado: por aprobar.
+Fecha: 2026-12-24. Estado: aprobado (2026-12-24).
 
 ## Intención
 

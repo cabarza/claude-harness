@@ -19,7 +19,7 @@ const HELP = `Uso: harness sync [<repo>...] [--version X.Y.Z] [--base develop] [
 Alinea los repos con la versión del harness: re-renderiza merge-bot.yml, intent-approval.yml, infra-apply.yml,
 infra-plan.yml, guard-direct-push.yml y pr-signal.yml desde las plantillas (si el repo ya los tiene; pr-signal.yml se
 agrega donde haya merge-bot.yml); deja ci.yml solo en PR hacia
-develop o main, borra pr-title.yml, ajusta tracker-sync.yml y sube el pin \`ref: vX.Y.Z\` del checkout de claude-harness en el resto de workflows.
+develop o main, borra pr-title.yml, ajusta tracker-sync.yml, fija target-branch: main en release-please.yml y sube el pin \`ref: vX.Y.Z\` del checkout de claude-harness en el resto de workflows.
 Compara contra origin/<base>, no contra tu árbol de trabajo.
 
   <repo>...          directorios de los repos; sin ellos, los del proyecto activo (HARNESS_PROFILE)
@@ -64,6 +64,12 @@ function trim(path, text, warnings) {
   if (name === 'pr-title.yml') {
     if (text.includes('action-semantic-pull-request')) return null; // el título lo valida merge-gate
     warnings.push(`${path}: no es el del harness, se conserva`);
+  }
+  if (name === 'release-please.yml' && text.includes('release-please-action') && !/^\s*target-branch:/m.test(text)) {
+    // Sin target-branch, release-please abre el PR contra la rama por defecto (puede ser develop).
+    const fixed = text.replace(/^( +)manifest-file: .*$/m, (line, indent) => `${line}\n${indent}target-branch: main`);
+    if (fixed === text) warnings.push(`${path}: no pude ubicar dónde fijar target-branch: main; agrégalo a mano`);
+    return fixed;
   }
   if (name === 'tracker-sync.yml') return text.replace(TRACKER_IF, TRACKER_IF_NEW);
   return text;

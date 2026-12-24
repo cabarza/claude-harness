@@ -7,7 +7,7 @@ import { resolveBase, git } from '../lib/git.mjs';
 import { parseCli, UsageError, writeJson, matchGlob } from './_util.mjs';
 import { planRows, expandScenarios, ticketKey } from '../lib/plan.mjs';
 import { infraRisks } from '../lib/infra-merge.mjs';
-import { codeHash, readEvidence, isEvidence } from '../lib/evidence.mjs';
+import { codeHash, readEvidence, readE2eEvidence, isEvidence } from '../lib/evidence.mjs';
 
 export { planRows, expandScenarios, ticketKey };
 import { run as runIntent } from './intent.mjs';
@@ -36,6 +36,8 @@ Decide si un PR se puede mergear sin una persona. Salidas (exit):
                             el intent aprobado ya cubre el riesgo). Úsalo para restringir el bot, p. ej. --max-tier medio
   --json                    salida JSON
 En un PR hijo → padre no hay CI: exige la evidencia commiteada de \`harness evidence run\` para el código de HEAD.
+Con \`e2e: required\` en .harness/client.yaml de la base, padre → develop exige la evidencia de \`harness e2e run\`
+para el código de HEAD y sin casos fallidos; en un hijo, los escenarios que solo prueba e2e/ se difieren al padre.
 En un repo con infra/tofu el bot solo mergea recursos y data de AWS, variables, locals, outputs, llamadas a módulos
 locales, *.tfvars y documentación. .github/**, proveedores, backend y cualquier otro archivo de infra/ son human (S6).
 Un PR hacia main nunca es automatizable (§32 S7).
@@ -80,6 +82,12 @@ export function repoInfo(cwd) {
   const get = (k) => new RegExp(`^[ \\t]+${k}:\\s*([^\\s#]+)`, 'm').exec(block)?.[1];
   return { name: get('name'), role: get('role') };
 }
+
+/** ¿La base del PR exige E2E? Se lee de la base: un PR no puede apagar su propia exigencia. */
+const e2eRequired = (cwd, base) => /^e2e:[ \t]*required[ \t]*(#.*)?$/m.test(git(['show', `${base}:.harness/client.yaml`], { cwd, allowFail: true }) ?? '');
+
+/** ¿Algún test de e2e/ en HEAD nombra el escenario? */
+const inE2eTests = (cwd, id) => git(['grep', '-q', '-E', `${id}([^0-9-]|-[^0-9]|$)`, 'HEAD', '--', 'e2e/*.spec.ts', 'e2e/*.test.ts'], { cwd, allowFail: true }) !== null;
 
 /** ¿La columna "Repo / capa" de la fila corresponde a este repo? (back + BD → piggy-bank-back) */
 export function rowIsOfRepo(row, repoName = '') {
@@ -166,6 +174,18 @@ export async function evaluate(o, ctx) {
   // Solo lo commiteado: lo que el workflow deje sin trackear (reportes, checkouts auxiliares) no es parte del PR.
   const files = (git(['diff', '--name-only', '--merge-base', base, 'HEAD'], { cwd: ctx.cwd, allowFail: true }) ?? '').split('\n').filter((f) => f && !isEvidence(f));
 
+  // E2E local (solo donde la base lo exige): el padre necesita la evidencia; el hijo lo deja para el padre.
+  const e2e = e2eRequired(ctx.cwd, base);
+  if (e2e && pr.kind === 'parent') {
+    const e = readE2eEvidence(ctx.cwd, pr.id);
+    const fresh = Boolean(e) && e.repos[repoInfo(ctx.cwd).name] === codeHash(ctx.cwd);
+    const failing = fresh ? e.cases.filter((c) => c.status === 'failed').length : 0;
+    const ok = fresh && !failing && e.cases.some((c) => c.status === 'passed');
+    if (ok) attested = e.cases; else unverified = true;
+    add('e2e', ok, ok ? `E2E local del ${e.at}.` : failing ? `El E2E local tiene ${failing} caso(s) fallido(s).`
+      : e ? 'El código cambió después del E2E local (o la evidencia no es de este repo): repite `harness e2e run`.' : 'Falta el E2E local (`harness e2e run`).');
+  }
+
   const risks = infraReview(ctx.cwd, base);
   if (risks) add('infra', risks.length === 0, risks.length ? `Lo revisa una persona (workflows, proveedores o algo que corre en el plan): ${risks.slice(0, 8).join(', ')}.` : 'Solo cambios que plan-gate puede juzgar.', 'human');
 
@@ -202,12 +222,14 @@ export async function evaluate(o, ctx) {
     else if (!required.length) add('escenarios', false, 'El plan de hijos no lista los escenarios de este PR.', 'human');
     // Sin evidencia vigente ya está bloqueado y se corrige solo: no lo conviertas en «requiere una persona».
     else if (!reports.length && unverified) add('escenarios', false, 'Sin casos que comprobar hasta que haya evidencia vigente.');
-    else if (!reports.length && !attested.length) add('escenarios', false, 'Sin reportes JUnit: no se pudo comprobar que los escenarios tengan test.', 'human');
+    else if (!reports.length && !attested.length && !(e2e && pr.kind === 'child' && required.every((id) => inE2eTests(ctx.cwd, id)))) add('escenarios', false, 'Sin reportes JUnit: no se pudo comprobar que los escenarios tengan test.', 'human');
     else {
       const cases = [...attested, ...reports.flatMap((f) => { try { return parseJUnit(readFileSync(f, 'utf8')); } catch { return []; } })];
       const cov = computeCoverage({ scenarios: required, testcases: cases });
-      const bad = [...cov.missing, ...cov.failing];
-      add('escenarios', bad.length === 0, bad.length ? `Sin test en verde: ${bad.join(', ')}.` : `${required.length} escenario(s) con test en verde.`);
+      const deferred = e2e && pr.kind === 'child' ? cov.missing.filter((id) => inE2eTests(ctx.cwd, id)) : [];
+      const bad = [...cov.missing.filter((id) => !deferred.includes(id)), ...cov.failing];
+      const later = deferred.length ? ` E2E, diferido al PR padre: ${deferred.join(', ')}.` : '';
+      add('escenarios', bad.length === 0, `${bad.length ? `Sin test en verde: ${bad.join(', ')}.` : `${required.length - deferred.length} escenario(s) con test en verde.`}${later}`);
     }
   }
   return { decision: verdict(), items, tier, change: pr.id, kind: pr.kind };

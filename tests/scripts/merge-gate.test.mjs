@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { run, classifyPr, planRows, inScope, scopeFor, expandScenarios, ticketKey, repoInfo, rowIsOfRepo } from '../../plugins/core/scripts/merge-gate.mjs';
 import { run as intent } from '../../plugins/core/scripts/intent.mjs';
-import { codeHash, evidencePath } from '../../plugins/core/lib/evidence.mjs';
+import { codeHash, evidencePath, e2eEvidencePath } from '../../plugins/core/lib/evidence.mjs';
 import { tmpRepo } from '../helpers/tmp-repo.mjs';
 import { fakeCtx } from '../helpers/fake-ctx.mjs';
 
@@ -488,5 +488,84 @@ describe('repo de infra: el bot no mergea lo que esquive el plan-gate (S6)', () 
   test('un repo sin infra/tofu no lleva el ítem', async () => {
     const r = await gate(codeRepo({ 'src/carrito/a.ts': 'x', '.github/workflows/ci.yml': 'name: ci\non: push\njobs: {}\n' }), await hub({ rutas: '`src/carrito/`, `.github/`' }));
     assert.equal(item(r), undefined);
+  });
+});
+
+describe('merge-gate: e2e required', () => {
+  const client = (e2e) => `repo:\n  name: tienda-back\n  role: api\n${e2e ? 'e2e: required\n' : ''}`;
+  /** Repo cuya base (develop y rama padre) declara o no `e2e: required`; queda en `head`. */
+  function appRepo({ head = `feature/${ID}`, required = true, changes = {} } = {}) {
+    const r = tmpRepo({ files: { 'src/carrito/.keep': '', '.harness/client.yaml': client(required) } });
+    r.run('update-ref', 'refs/remotes/origin/develop', 'HEAD');
+    r.run('update-ref', `refs/remotes/origin/feature/${ID}`, 'HEAD');
+    r.run('switch', '-q', '-c', head);
+    r.write('src/carrito/a.ts', 'export const a = 1;\n');
+    for (const [p, c] of Object.entries(changes)) r.write(p, c);
+    r.commit('feat: carrito');
+    return r;
+  }
+  function e2eAttest(r, cases, hash = codeHash(r.dir)) {
+    r.write(e2eEvidencePath(ID), JSON.stringify({ version: 1, at: '2026-01-01T00:00:00Z', repos: { 'tienda-back': hash }, cases }));
+    r.commit('chore: evidencia e2e');
+  }
+  const ok = (name) => ({ name, status: 'passed', seconds: 1 });
+  const parent = (r, h, extra = []) => gate(r, h, extra, { head: `feature/${ID}`, base: 'develop' });
+  const item = (res, id) => res.items.find((i) => i.id === id);
+
+  test('padre: blocked sin evidencia, con un caso fallado o con huella vencida', async () => {
+    const h = await hub();
+    const none = appRepo();
+    junit(none.dir, [['SC-TND-7-1', 'passed'], ['SC-TND-7-2', 'passed']]);
+    const res = await parent(none, h, ['--reports', 'reports']);
+    assert.equal(res.decision, 'blocked', JSON.stringify(res.items));
+    assert.deepEqual(failed(res), ['e2e']);
+
+    const bad = appRepo();
+    e2eAttest(bad, [ok('SC-TND-7-1'), ok('SC-TND-7-2'), { name: 'otro', status: 'failed', seconds: 1 }]);
+    assert.deepEqual(failed(await parent(bad, h)), ['e2e', 'escenarios']);
+
+    const old = appRepo();
+    e2eAttest(old, [ok('SC-TND-7-1'), ok('SC-TND-7-2')], 'sha256:vieja');
+    const stale = await parent(old, h);
+    assert.equal(stale.decision, 'blocked', JSON.stringify(stale.items));
+    assert.match(item(stale, 'e2e').detail, /cambió/);
+  });
+  test('padre con evidencia vigente: sus casos cubren escenarios junto con los JUnit de CI', async () => {
+    const h = await hub();
+    const r = appRepo();
+    e2eAttest(r, [ok('registro SC-TND-7-2')]);
+    junit(r.dir, [['SC-TND-7-1', 'passed']]);
+    const res = await parent(r, h, ['--reports', 'reports']);
+    assert.equal(res.decision, 'merge', JSON.stringify(res.items));
+  });
+  test('un PR que quita e2e: required sigue exigiéndolo', async () => {
+    const h = await hub();
+    const r = appRepo({ changes: { '.harness/client.yaml': client(false) } });
+    assert.ok(failed(await parent(r, h)).includes('e2e'));
+  });
+  test('hijo: no exige e2e; un SC mencionado en e2e/ se informa como diferido y no bloquea', async () => {
+    const h = await hub();
+    const head = `feature/${ID}--api`;
+    const r = appRepo({ head, changes: { 'e2e/carrito.spec.ts': "test('SC-TND-7-1 y SC-TND-7-2', () => {});\n" } });
+    const res = await gate(r, h);
+    assert.equal(item(res, 'e2e'), undefined);
+    assert.equal(res.decision, 'merge', JSON.stringify(res.items));
+    assert.match(item(res, 'escenarios').detail, /diferido.*SC-TND-7-1, SC-TND-7-2/);
+
+    // Uno de los dos no está en e2e/: sigue faltando. SC-TND-7-20 no cuenta como SC-TND-7-2.
+    const partial = appRepo({ head, changes: { 'e2e/carrito.spec.ts': "test('SC-TND-7-1 SC-TND-7-20', () => {});\n" } });
+    const res2 = await gate(partial, h);
+    assert.notEqual(res2.decision, 'merge');
+  });
+  test('repo sin e2e required: sin cambios', async () => {
+    const h = await hub();
+    const r = appRepo({ required: false });
+    junit(r.dir, [['SC-TND-7-1', 'passed'], ['SC-TND-7-2', 'passed']]);
+    const res = await parent(r, h, ['--reports', 'reports']);
+    assert.equal(res.decision, 'merge', JSON.stringify(res.items));
+    assert.equal(item(res, 'e2e'), undefined);
+
+    const child = appRepo({ head: `feature/${ID}--api`, required: false, changes: { 'e2e/x.spec.ts': 'SC-TND-7-1 SC-TND-7-2' } });
+    assert.notEqual((await gate(child, h)).decision, 'merge');
   });
 });

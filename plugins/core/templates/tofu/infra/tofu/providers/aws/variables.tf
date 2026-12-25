@@ -40,3 +40,9 @@ variable "static_targets" {
   }))
   default = {}
 }
+
+variable "rehearsal" {
+  description = "Permite ensayar un release del producto: el rol de staging acepta también cd-prod.yml en main."
+  type        = bool
+  default     = false
+}

@@ -17,7 +17,7 @@ const PLUGIN = join(here, '..');
 const HELP = `Uso: harness sync [<repo>...] [--version X.Y.Z] [--base develop] [--check | --apply] [--owner <org>] [--skip-tag-check] [--json]
 
 Alinea los repos con la versión del harness: re-renderiza merge-bot.yml, intent-approval.yml, infra-apply.yml,
-infra-plan.yml, guard-direct-push.yml y pr-signal.yml desde las plantillas (si el repo ya los tiene; pr-signal.yml se
+infra-plan.yml, release-candidate.yml, release-deploy.yml, guard-direct-push.yml y pr-signal.yml desde las plantillas (si el repo ya los tiene; pr-signal.yml se
 agrega donde haya merge-bot.yml); deja ci.yml, image.yml y web.yml
 con PR solo hacia develop o main, borra pr-title.yml, ajusta tracker-sync.yml, fija target-branch: main en release-please.yml y sube el pin \`ref: vX.Y.Z\` del checkout de claude-harness en el resto de workflows.
 Compara contra origin/<base>, no contra tu árbol de trabajo.
@@ -38,6 +38,8 @@ const MANAGED = [
   { path: '.github/workflows/intent-approval.yml', tpl: 'docs/.github/workflows/intent-approval.yml' },
   { path: '.github/workflows/infra-apply.yml', tpl: 'tofu/.github/workflows/infra-apply.yml' },
   { path: '.github/workflows/infra-plan.yml', tpl: 'tofu/.github/workflows/infra-plan.yml' },
+  { path: '.github/workflows/release-candidate.yml', tpl: 'tofu/.github/workflows/release-candidate.yml' },
+  { path: '.github/workflows/release-deploy.yml', tpl: 'tofu/.github/workflows/release-deploy.yml' },
   { path: '.github/workflows/guard-direct-push.yml', tpl: 'common/.github/workflows/guard-direct-push.yml' },
   { path: '.github/workflows/pr-signal.yml', tpl: 'common/.github/workflows/pr-signal.yml' },
 ];

@@ -466,6 +466,14 @@ describe('repo de infra: el bot no mergea lo que esquive el plan-gate (S6)', () 
     assert.ok(failed(r).includes('infra'), r.err);
   });
 
+  test('el lock de un release y su lista de componentes los mergea una persona', async () => {
+    for (const f of ['releases/prod.lock', 'deploy/release.yaml']) {
+      const r = await infra(infraRepo({ [f]: 'x\n' }));
+      assert.match(item(r).detail, new RegExp(f), r.err);
+      assert.equal(r.decision, 'human');
+    }
+  });
+
   const routine = {
     'recursos, variables y locals de AWS': tf('variable "a" {\n  default = "}"\n}\nlocals {\n  b = "${var.a}-{"\n}\nresource "aws_ssm_parameter" "p" {\n  name  = "/a/staging/${local.b}"\n  value = <<-EOT\n    {"k": "${var.a}"}\n    EOT\n}\noutput "o" {\n  value = aws_ssm_parameter.p.name\n}\n'),
     'módulo local dentro de infra/tofu': tf('module "m" {\n  source = "./modules/x"\n}\n'),

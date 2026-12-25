@@ -1,0 +1,102 @@
+# Prepara un release del producto. Gestionado por `harness sync`: no editar en el repo.
+# Lo lanza una persona: reúne lo que está en staging (deploy/release.yaml) y abre, o actualiza, el PR hacia main con
+# releases/<ambiente>.lock. Al mergearlo una persona, release-deploy.yml despliega. env=staging es un ensayo.
+# Variables: RELEASE_APP_CLIENT_ID, DEPLOY_APP_CLIENT_ID. Secretos: RELEASE_APP_PRIVATE_KEY, DEPLOY_APP_PRIVATE_KEY.
+name: release-candidate
+on:
+  workflow_dispatch:
+    inputs:
+      env:
+        description: Ambiente del release (staging es un ensayo)
+        type: choice
+        options: [prod, staging]
+        default: prod
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: release-candidate
+  cancel-in-progress: false
+jobs:
+  candidate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TARGET: ${{ inputs.env }}
+    steps:
+      # Escribe solo en este repo. Con GITHUB_TOKEN el PR no dispararía la CI (§29 P8).
+      - id: write-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          token: ${{ steps.write-token.outputs.token }}
+      - name: Componentes configurados
+        id: config
+        run: |
+          if grep -q '^components:' deploy/release.yaml; then echo "ready=true" >> "$GITHUB_OUTPUT"
+          else echo "::notice::deploy/release.yaml no tiene componentes: no hay release que armar."; fi
+      # Lee los commits de los repos del release, para listar los tickets.
+      - id: read-token
+        if: steps.config.outputs.ready == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          permission-contents: read
+      - id: deploy-token
+        if: steps.config.outputs.ready == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.DEPLOY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DEPLOY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          permission-actions: read
+      - name: CLI harness (fijado al tag del plugin, §29 P7)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/claude-harness
+          ref: v@@HARNESS_VERSION@@
+          path: .harness-cli
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: echo "$GITHUB_WORKSPACE/.harness-cli/plugins/core/bin" >> "$GITHUB_PATH"
+      - name: Armar el release
+        id: build
+        if: steps.config.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ steps.read-token.outputs.token }}
+          HARNESS_ACTIONS_TOKEN: ${{ steps.deploy-token.outputs.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          code=0
+          harness promote candidate --env "$TARGET" --out "releases/$TARGET.lock" --body "$RUNNER_TEMP/body.md" > "$RUNNER_TEMP/out.md" 2>&1 || code=$?
+          cat "$RUNNER_TEMP/out.md"; cat "$RUNNER_TEMP/out.md" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$code" = 0 ]; then echo "ready=true" >> "$GITHUB_OUTPUT"
+          elif [ "$code" != 3 ]; then exit 1; fi
+      - name: PR del release
+        if: steps.build.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ steps.write-token.outputs.token }}
+        run: |
+          branch="release/$TARGET"
+          title="chore(release): $TARGET $(date -u +%F)"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -q -C "$branch"
+          git add "releases/$TARGET.lock"
+          git commit -q -m "$title"
+          git push -q --force origin "$branch"
+          open=$(gh pr list --base main --head "$branch" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$open" ]; then gh pr edit "$open" --title "$title" --body-file "$RUNNER_TEMP/body.md"
+          else gh pr create --base main --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/body.md"; fi

@@ -1,0 +1,8 @@
+# Repos que forman un release del producto, en orden de despliegue. Lo edita una persona por PR.
+# Mientras no haya componentes, release-candidate.yml y release-deploy.yml no hacen nada.
+# staging y prod son los workflows de despliegue de cada repo.
+#
+# components:
+#   - { name: esquema, repo: acme-db,  staging: cd-staging.yml, prod: cd-prod.yml }
+#   - { name: api,     repo: acme-api, staging: cd-staging.yml, prod: cd-prod.yml }
+#   - { name: web,     repo: acme-app, staging: cd-staging.yml, prod: cd-prod.yml }

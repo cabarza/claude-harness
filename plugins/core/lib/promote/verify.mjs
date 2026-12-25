@@ -3,6 +3,8 @@
 import { parseLock, parseRelease, COMMIT_RE, ENVS } from './lock.mjs';
 
 export const parseApprovers = (text) => text.split('\n').map((l) => l.replace(/#.*/, '').trim()).filter(Boolean);
+// Una promoción develop → main que arrastre el lock no cuenta: quien la mergea no está aprobando un release.
+const RELEASE_HEAD = /^(release\/|revert-)/;
 const content = (f) => Buffer.from(f.content, 'base64').toString('utf8');
 
 /** Devuelve { name, entry } del componente de `repo`; lanza con el motivo si no está aprobado. */
@@ -20,8 +22,8 @@ export function verify({ api, releaseRepo, release, env, repo, approvers }) {
   // cambió el lock y se busca el PR que lo trajo.
   const [last] = api(`${root}/commits?sha=main&path=${path}&per_page=1`);
   const prs = last ? api(`${root}/commits/${last.sha}/pulls`) : [];
-  const pr = prs.find((p) => p.merged_at && p.base?.ref === 'main' && p.base.repo?.full_name?.toLowerCase() === releaseRepo.toLowerCase());
-  if (!pr) throw new Error(`El último cambio de ${path} no viene de un PR mergeado en main.`);
+  const pr = prs.find((p) => p.merged_at && p.base?.ref === 'main' && RELEASE_HEAD.test(p.head?.ref ?? '') && p.base.repo?.full_name?.toLowerCase() === releaseRepo.toLowerCase());
+  if (!pr) throw new Error(`El último cambio de ${path} no viene de un PR mergeado en main desde una rama de release.`);
   const by = api(`${root}/pulls/${pr.number}`).merged_by;
   if (!by?.login) throw new Error(`PR #${pr.number}: no se sabe quién lo mergeó.`);
   if (by.type !== 'User') throw new Error(`PR #${pr.number}: lo mergeó un bot (${by.login}); un release lo aprueba una persona.`);

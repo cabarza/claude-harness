@@ -16,7 +16,7 @@ const R = 'acme/acme-infra';
 const LOCK = renderLock({ version: 1, components: { api: { version: 'v1.0.0', commit: 'b'.repeat(40), digest: `sha256:${HEX}`, run: 7 } } });
 const YAML = 'components:\n  - { name: api, repo: acme-api, staging: cd-staging.yml, prod: cd-prod.yml }\n  - { name: web, repo: acme-app, staging: cd-staging.yml, prod: cd-prod.yml }\n';
 const file = (text, sha) => ({ sha, encoding: 'base64', content: Buffer.from(text).toString('base64') });
-const PR = { number: 5, merged_at: '2026-01-01T00:00:00Z', base: { ref: 'main', repo: { full_name: R } } };
+const PR = { number: 5, head: { ref: 'release/prod' }, merged_at: '2026-01-01T00:00:00Z', base: { ref: 'main', repo: { full_name: R } } };
 
 /** Respuestas de GitHub para un release vigente; `over` reemplaza o quita (undefined = 404). */
 const responses = (env = 'prod', over = {}) => ({
@@ -48,6 +48,10 @@ describe('promote verify', () => {
     for (const pr of [{ ...PR, merged_at: null }, { ...PR, base: { ...PR.base, ref: 'develop' } }, { ...PR, base: { ref: 'main', repo: { full_name: 'otro/fork' } } }]) {
       assert.throws(check({ [`repos/${R}/commits/${LAST}/pulls`]: [pr] }), /no viene de un PR mergeado/);
     }
+  });
+  test('una promoción develop → main que arrastra el lock no aprueba un release; un revert sí', () => {
+    assert.throws(check({ [`repos/${R}/commits/${LAST}/pulls`]: [{ ...PR, head: { ref: 'develop' } }] }), /no viene de un PR mergeado/);
+    assert.equal(check({ [`repos/${R}/commits/${LAST}/pulls`]: [{ ...PR, head: { ref: 'revert-5-release/prod' } }] })().name, 'api');
   });
   test('mergeado por un bot se rechaza aunque esté en la lista', () => {
     assert.throws(check(mergedBy('acme-bot[bot]', 'Bot'), { approvers: ['acme-bot[bot]'] }), /lo mergeó un bot/);

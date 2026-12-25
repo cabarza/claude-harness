@@ -337,6 +337,7 @@ function harnessRule({ argv }, ctx) {
   }
   if (argv[idx + 1] === 'secrets') return secretsRule(argv.slice(idx + 2));
   if (argv[idx + 1] === 'env') return envRule(argv.slice(idx + 2));
+  if (argv[idx + 1] === 'promote' && argv.slice(idx + 2).includes('deploy')) return deny('`harness promote deploy` lo corre release-deploy.yml cuando una persona mergea el PR del release.');
   if (argv[idx + 1] === 'intent' && argv[idx + 2] === 'approve') return deny('`harness intent approve` lo ejecuta la CI cuando una persona pone el label `intent-approved`; el agente no aprueba su propio intent: solo la persona, con el label (§32 S1).');
   return null;
 }

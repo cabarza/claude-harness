@@ -49,7 +49,7 @@ Lo lanza una persona a mano. Por cada componente toma la última corrida de stag
 - un componente nunca se promovió y no tiene artefacto vigente;
 - el último despliegue del coordinador falló y no se relanzó ni se mergeó su PR de corrección. Así el lock siempre dice lo que corre.
 
-Si el artefacto expiró y el commit es el mismo del lock actual, conserva esa versión como «sin cambios».
+Si el artefacto expiró y la corrida es la misma del lock actual, conserva esa versión como «sin cambios».
 
 El PR va hacia `main` e incluye la tabla de versiones, los tickets de `Refs:` entre el commit anterior y el nuevo, un aviso si cambia el esquema y los enlaces a las corridas. Hay un solo PR abierto a la vez: volver a lanzar el workflow lo actualiza.
 
@@ -69,7 +69,7 @@ Recorrer todos evita omitir algo que quedó pendiente de un release fallido.
 ### 4. Verificar en cada repo: `harness promote verify`
 `cd-prod.yml` no confía en quien lo lanza. Antes de pedir credenciales de AWS lee el repo de infra y exige que:
 - el lock del commit indicado sea idéntico al que está hoy en `main`, para que no se pueda repetir un release viejo;
-- el último commit que cambió ese lock venga de un PR mergeado cuyo `merged_by` sea una persona de `.github/prod-approvers` del propio repo;
+- el último commit que cambió ese lock venga de un PR mergeado desde una rama `release/*` o `revert-*`, cuyo `merged_by` sea una persona de `.github/prod-approvers` del propio repo. Una promoción `develop → main` que arrastre el lock no cuenta;
 - el lock tenga una entrada para este repo; el digest sale de ahí, no de un parámetro.
 
 Después sigue la comprobación actual: el tag de release apunta a ese digest en el registry (en sitios estáticos, SHA-256 del bundle). Si el digest ya está en producción, un contenedor no se redespliega y solo corre la prueba de humo; un sitio estático se vuelve a publicar, porque es idempotente.
@@ -89,7 +89,7 @@ Una web que fija la URL de la API al compilar no puede promover el mismo bundle.
 ### Credenciales
 | Credencial | Dónde vive | Permisos |
 |---|---|---|
-| App de despliegue (nueva) | Solo en el repo de infra | Actions: read and write, en los repos de componentes |
+| App de despliegue (nueva) | Solo en el repo de infra | Actions: read and write, en los repos de componentes; no se instala en infra, donde podría lanzar `infra-apply.yml` |
 | App de release (existente) | Donde ya está | Leer el lock y el PR del release; abrir los PRs del repo de infra |
 
 La crea y configura una persona. Quien obtenga la llave de la App de despliegue puede relanzar el release aprobado, pero no elegir otra versión.

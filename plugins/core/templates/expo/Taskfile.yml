@@ -54,6 +54,7 @@ tasks:
     desc: Bundle web único para todos los ambientes (deploy/out/site.tar.gz); config.js va aparte (deploy/config)
     cmds:
       - task: build:web
+      - node scripts/check-config-js.mjs dist
       - rm -f dist/config.js
       - mkdir -p deploy/out
       - tar -czf deploy/out/site.tar.gz -C dist .

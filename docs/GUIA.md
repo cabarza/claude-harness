@@ -291,6 +291,8 @@ Todo lo de esta sección salió de errores reales del piloto: cada requisito se 
 
 El bot evalúa cuando termina `ci`, `image`, `web` o `infra-plan`. Si un repo tiene otro workflow de PR que termine después, el PR queda en «esperando checks»: lánzalo con el comando del paso 5. Una falla antigua no bloquea si el mismo check pasó después en otra corrida del mismo commit.
 
+Un PR hijo que solo cambia el contrato (`contracts/**`, YAML o JSON) todavía no tiene código que probar: sus escenarios quedan diferidos al PR padre, que los exige con test en verde. Si el PR también toca código, rige la regla normal.
+
 ### Cambiar el harness y propagarlo (orden fijo)
 1. Cambia la plantilla o el CLI **y agrupa** lo que tengas pendiente: un release por tanda, no uno por hallazgo.
 2. `npm test` (incluye `actionlint` sobre todas las plantillas renderizadas y los casos reales del gate). La CI del harness lo repite.

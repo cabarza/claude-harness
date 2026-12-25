@@ -5,12 +5,16 @@ const finished = (r) => r.status === 'completed';
 /** Última corrida que desplegó o intentó desplegar a staging (las de PR y las omitidas no cuentan). */
 export const pickRun = (runs) => runs.find((r) => r.event !== 'pull_request' && r.conclusion !== 'skipped') ?? null;
 
-/** Motivo por el que el último despliegue del coordinador en `env` impide armar otro release, o null. */
-export function lastDeployProblem({ env, runs, files }) {
+/**
+ * Motivo por el que el último despliegue del coordinador en `env` impide armar otro release, o null. `force` lo salta (la
+ * persona comprobó que el lock coincide con lo que corre), salvo que haya un PR de corrección abierto (`correction`).
+ */
+export function lastDeployProblem({ env, runs, files, force = false, correction = null }) {
   const last = runs.find((r) => files(r.head_sha).includes(`releases/${env}.lock`));
   if (!last || (finished(last) && last.conclusion === 'success')) return null;
   if (!finished(last)) return `El release anterior sigue en curso: ${last.html_url}`;
-  return `El release anterior no terminó bien (${last.html_url}): relanza el despliegue o mergea su PR de corrección.`;
+  if (correction) return `El release anterior no terminó bien (${last.html_url}): relanza el despliegue o mergea su PR de corrección, #${correction}.`;
+  return force ? null : `El release anterior no terminó bien (${last.html_url}) y no hay un PR de corrección abierto. Relanza el despliegue o, si comprobaste que releases/${env}.lock coincide con lo que corre, repite con --force («continuar» en el workflow).`;
 }
 
 const tickets = (messages) => [...new Set(messages.flatMap((m) => m.split('\n').filter((l) => /^Refs:/i.test(l)).flatMap((l) => l.match(TICKET) ?? [])))]
@@ -20,7 +24,7 @@ const tickets = (messages) => [...new Set(messages.flatMap((m) => m.split('\n').
  * runs(c) → corridas del workflow de staging, de la más nueva a la más vieja; artifact(c, run) → {lock} | {expired} | null;
  * commits(c, from, to) → {messages, truncated}. Devuelve {lock, body, changed, problems}; con problemas, lock es null.
  */
-export function buildCandidate({ env, components, previous, runs, artifact, commits }) {
+export function buildCandidate({ env, components, previous, runs, artifact, commits, rehearsal, forced = false }) {
   const problems = []; const changed = []; const rows = []; const next = {};
   let incomplete = false;
   for (const c of components) {
@@ -55,8 +59,9 @@ export function buildCandidate({ env, components, previous, runs, artifact, comm
     'Estas versiones están juntas en staging y cada una pasó su prueba de humo.', '',
     `Al mergear se despliega en este orden: ${components.map((c) => c.name).join(' → ')}. Si uno falla, los siguientes no salen.`,
     ...(changed.length > 1 ? ['', 'Si algo falla, lo que ya se desplegó no retrocede. Cada componente debe funcionar con la versión anterior de los que le siguen.'] : []),
+    ...(forced ? ['', 'El despliegue anterior no terminó bien y se decidió continuar: comprueba que la columna «Antes» sea lo que corre.'] : []),
     ...(incomplete ? ['', 'La lista de tickets puede estar incompleta: GitHub no entregó todos los commits.'] : []),
     '', 'Lo mergea una persona de `.github/prod-approvers`; cada repo lo comprueba antes de desplegar.', '',
   ].join('\n');
-  return { lock: { version: 1, components: next }, body, changed, problems };
+  return { lock: { version: 1, ...(env === 'staging' && rehearsal ? { rehearsal } : {}), components: next }, body, changed, problems };
 }

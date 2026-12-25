@@ -79,13 +79,24 @@ describe('promote candidate', () => {
     assert.deepEqual(buildCandidate(input(same)).changed, []);
     assert.deepEqual(buildCandidate(input({ ...same, input: { env: 'staging' } })).changed, ['esquema', 'api']);
   });
+  test('cada ensayo cambia el lock aunque las versiones sean las mismas', () => {
+    assert.equal(buildCandidate(input({ input: { env: 'staging', rehearsal: 5 } })).lock.rehearsal, 5);
+    assert.equal('rehearsal' in buildCandidate(input()).lock, false);
+  });
+  test('continuar tras una falla queda dicho en el PR', () => {
+    assert.match(buildCandidate(input({ input: { forced: true } })).body, /El despliegue anterior no terminó bien/);
+  });
   test('último despliegue fallido o en curso bloquea; el de otro ambiente no', () => {
     const files = { a: ['releases/staging.lock'], b: ['releases/prod.lock'] };
     const runs = (o) => [run({ id: 9, head_sha: 'a', conclusion: 'failure' }), run({ id: 8, head_sha: 'b', ...o })];
     const problem = (o) => lastDeployProblem({ env: 'prod', runs: runs(o), files: (s) => files[s] });
     assert.equal(problem({}), null);
-    assert.match(problem({ conclusion: 'failure' }), /corrección/);
+    assert.match(problem({ conclusion: 'failure' }), /--force/);
     assert.match(problem({ status: 'in_progress', conclusion: null }), /en curso/);
+    const forced = (o, correction) => lastDeployProblem({ env: 'prod', runs: runs(o), files: (s) => files[s], force: true, correction });
+    assert.equal(forced({ conclusion: 'failure' }, null), null);
+    assert.match(forced({ conclusion: 'failure' }, 12), /#12/, 'con una corrección abierta no se fuerza: el lock miente');
+    assert.match(forced({ status: 'in_progress', conclusion: null }, null), /en curso/);
     assert.equal(lastDeployProblem({ env: 'prod', runs: [], files: () => [] }), null);
   });
 });
@@ -106,6 +117,7 @@ if (cmd === 'run') { if (token !== 'acciones') process.exit(1); const d = proces
 if (a.startsWith('repos/acme/acme-api/actions/workflows/cd-staging.yml/runs')) out('acciones', { workflow_runs: [{ id: 22, event: 'push', status: 'completed', conclusion: 'success', html_url: 'u' }] });
 else if (a.startsWith('repos/acme/acme-api/actions/runs/22/artifacts')) out('acciones', { artifacts: [{ name: 'release-lock', expired: false }] });
 else if (a.startsWith('repos/acme/acme-infra/actions/workflows/release-deploy.yml/runs')) out('propio', { workflow_runs: [] });
+else if (/^repos\\/acme\\/acme-infra\\/pulls\\?state=open&head=acme:release\\/correccion-(prod|staging)$/.test(a)) out('propio', []);
 else if (a.startsWith('repos/acme/acme-api/compare/')) out('lectura', { total_commits: 1, commits: [{ commit: { message: 'feat: x\\n\\nRefs: PROJ-9' } }] });
 else { console.error('HTTP 404 ' + a); process.exit(1); }
 `);
@@ -121,6 +133,14 @@ else { console.error('HTTP 404 ' + a); process.exit(1); }
     assert.match(readFileSync(join(dir, 'body.md'), 'utf8'), /PROJ-9/);
     f = fakeCtx(dir, env);
     assert.equal(await promote(args, f.ctx), 3, f.stderr);
+  });
+  test('un ensayo repetido vuelve a tener algo que mergear', async () => {
+    const go = async (id) => {
+      const f = fakeCtx(dir, { ...env, GITHUB_RUN_ID: id });
+      assert.equal(await promote(['candidate', '--env', 'staging', '--out', 'releases/staging.lock', '--body', 'body.md'], f.ctx), 0, f.stderr);
+      return readFileSync(join(dir, 'releases', 'staging.lock'), 'utf8');
+    };
+    assert.notEqual(await go('100'), await go('101'));
   });
   test('con problemas sale con 1 y no toca el lock', async () => {
     rmSync(join(dir, 'releases', 'prod.lock'));

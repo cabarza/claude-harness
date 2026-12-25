@@ -31,6 +31,11 @@ describe('promote: formatos', () => {
     assert.deepEqual(parseLock(renderLock(ok)), ok);
     assert.match(renderLock(ok), /\n$/);
   });
+  test('un ensayo lleva su número y se conserva', () => {
+    const r = { version: 1, rehearsal: 99, components: { api: entry() } };
+    assert.deepEqual(parseLock(renderLock(r)), r);
+    assert.throws(() => parseLock(JSON.stringify({ ...r, rehearsal: '$(id)' })), /rehearsal/);
+  });
   test('parseLock rechaza valores que podrían inyectar texto', () => {
     for (const bad of [{ version: 'v1\nX=1' }, { version: '$(id)' }, { version: undefined }, { digest: 'latest' }, { digest: `sha256:${HEX}\n` }, { commit: 'main' }, { run: 'x' }]) {
       assert.throws(() => parseLock(JSON.stringify({ version: 1, components: { api: entry(bad) } })), undefined, JSON.stringify(bad));

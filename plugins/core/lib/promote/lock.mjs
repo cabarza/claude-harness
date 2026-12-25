@@ -39,6 +39,7 @@ function checkEntry(e, where) {
   return { version: e.version, commit: e.commit, digest: e.digest, run: e.run };
 }
 
+/** {version: 1, rehearsal?, components}. `rehearsal` cambia en cada ensayo: repetirlo con las mismas versiones es otro release. */
 export function parseLock(text) {
   let raw;
   try { raw = JSON.parse(text); } catch { throw new Error('El lock del release no es JSON válido.'); }
@@ -48,10 +49,12 @@ export function parseLock(text) {
     if (!COMPONENT_RE.test(name)) throw new Error('El lock del release tiene un componente con nombre inválido.');
     components[name] = checkEntry(e, `Lock del release, ${name}`);
   }
-  return { version: 1, components };
+  if (raw.rehearsal === undefined) return { version: 1, components };
+  if (!Number.isSafeInteger(raw.rehearsal) || raw.rehearsal <= 0) throw new Error('El lock del release tiene un rehearsal inválido.');
+  return { version: 1, rehearsal: raw.rehearsal, components };
 }
 
-export const renderLock = (lock) => `${JSON.stringify({ version: 1, components: lock.components }, null, 2)}\n`;
+export const renderLock = (lock) => `${JSON.stringify({ version: 1, ...(lock.rehearsal ? { rehearsal: lock.rehearsal } : {}), components: lock.components }, null, 2)}\n`;
 
 /** release.lock de un despliegue a staging → {version, commit, digest}. */
 export function parseStagingLock(text) {

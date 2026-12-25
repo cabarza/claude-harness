@@ -11,9 +11,14 @@ on:
         type: choice
         options: [prod, staging]
         default: prod
+      continuar:
+        description: El despliegue anterior falló, pero comprobé que el lock coincide con lo que corre
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
+  pull-requests: read
 concurrency:
   group: release-candidate
   cancel-in-progress: false
@@ -78,9 +83,11 @@ jobs:
           GH_TOKEN: ${{ steps.read-token.outputs.token }}
           HARNESS_ACTIONS_TOKEN: ${{ steps.deploy-token.outputs.token }}
           GITHUB_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.continuar }}
         run: |
-          code=0
-          harness promote candidate --env "$TARGET" --out "releases/$TARGET.lock" --body "$RUNNER_TEMP/body.md" > "$RUNNER_TEMP/out.md" 2>&1 || code=$?
+          code=0; args=()
+          if [ "${FORCE:-}" = true ]; then args+=(--force); fi
+          harness promote candidate "${args[@]}" --env "$TARGET" --out "releases/$TARGET.lock" --body "$RUNNER_TEMP/body.md" > "$RUNNER_TEMP/out.md" 2>&1 || code=$?
           cat "$RUNNER_TEMP/out.md"; cat "$RUNNER_TEMP/out.md" >> "$GITHUB_STEP_SUMMARY"
           if [ "$code" = 0 ]; then echo "ready=true" >> "$GITHUB_OUTPUT"
           elif [ "$code" != 3 ]; then exit 1; fi

@@ -101,6 +101,17 @@ describe('release-deploy.yml', () => {
     assert.equal(r.status, 0, r.out);
     assert.match(r.output, /^env=staging$/m);
   });
+  test('revertir el primer release borra el lock: no hay nada que desplegar y termina bien', () => {
+    const s = setup();
+    rmSync(join(s.repo, 'releases', 'prod.lock'));
+    const r = s.run(script(deploy, 'Ambiente del release'), push(s, {}));
+    assert.equal(r.status, 0, r.out);
+    assert.doesNotMatch(r.output, /env=/);
+    for (const name of ['Desplegar en orden']) {
+      const i = deploy.indexOf(`- name: ${name}`);
+      assert.match(deploy.slice(i, i + 200), /if: steps\.target\.outputs\.env != ''/);
+    }
+  });
   test('los dos ambientes a la vez, o un lock desconocido, se rechazan', () => {
     for (const files of [{ 'releases/prod.lock': 'n\n', 'releases/staging.lock': 'n\n' }, { 'releases/otro.lock': 'n\n' }]) {
       const s = setup();
@@ -150,6 +161,13 @@ describe('release-candidate.yml', () => {
     assert.equal(r.status, 0, r.out);
     assert.match(r.calls, /gh pr edit 7/);
     assert.doesNotMatch(r.calls, /pr create/);
+  });
+  test('continuar tras una falla solo si la persona lo marca', () => {
+    const body = script(candidate, 'Armar el release');
+    for (const [FORCE, re] of [['true', /--force/], ['false', /^((?!--force).)*$/s]]) {
+      const s = setup();
+      assert.match(s.run(body, { TARGET: 'prod', FORCE }).calls, re);
+    }
   });
   test('sin cambios termina bien y con problemas falla', () => {
     const body = script(candidate, 'Armar el release');

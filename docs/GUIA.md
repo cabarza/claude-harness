@@ -466,10 +466,11 @@ Para productos con varios repos: un solo PR, en el repo de infra, aprueba las ve
 | 3 | — | Cada repo comprueba que el release sea el vigente y que lo haya mergeado una persona de su `prod-approvers`; recién ahí pide credenciales |
 
 ### Si algo falla
-- Los repos siguientes no se despliegan. La API vuelve a su versión anterior si no pasa el healthcheck, y la web repone lo que estaba publicado. El esquema no retrocede.
+- Los repos siguientes no se despliegan. La API y la web reponen su versión anterior si falla el despliegue o la prueba de humo (la primera vez que se publica no hay versión que reponer). El esquema no retrocede.
 - Se abre un PR que deja el lock igual a lo que corre. Elige una: **relanzar** la corrida de `release-deploy` si la falla fue pasajera (al terminar bien, ese PR se cierra solo), o **mergear** el PR. Hasta entonces no se puede preparar otro release.
-- Si se agota el tiempo (50 minutos) no se abre ese PR, porque un despliegue puede seguir en curso: revisa la corrida del repo y relanza `release-deploy`.
-- **Volver atrás** después de un release correcto: botón *Revert* del PR del release, y mergea el PR que crea. No revierte migraciones.
+- Si no hace falta ese PR (el lock ya coincide) o lo cerraste, y necesitas publicar un arreglo: comprueba que `releases/prod.lock` sea lo que corre y lanza `release-candidate` con `-f continuar=true`.
+- Si se agota el tiempo (50 minutos) o se cancela una corrida no se abre ese PR, porque un despliegue puede seguir en curso: revisa la corrida del repo y relanza `release-deploy`.
+- **Volver atrás** después de un release correcto: botón *Revert* del PR del release, y mergea el PR que crea. No revierte migraciones. Revertir el primer release solo borra el lock: lo que corre no cambia.
 
 ### Ensayar en staging
 Pon `rehearsal = true` en el repo de infra (OpenTofu), que deja al rol de staging aceptar `cd-prod.yml`, y lanza `release-candidate.yml` con `-f env=staging`. El recorrido es el mismo, con `releases/staging.lock`, y vuelve a desplegar todo aunque no haya cambios. Apágalo al terminar.

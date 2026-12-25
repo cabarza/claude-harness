@@ -23,7 +23,8 @@ fi
 echo "$ARTIFACT_SHA256  $art" | sha256sum --check --strict -
 
 site=$(mktemp -d)
-tar -xzf "$art" -C "$site"
+# -m: con la fecha del build, `aws s3 sync` omitiría un index.html del mismo tamaño que el publicado (p. ej. al reponer).
+tar -xzmf "$art" -C "$site"
 cp "$config" "$site/config.js"
 # Qué versión está publicada: cd-prod.yml la repone si el siguiente despliegue falla. No es un dato sensible.
 printf 'RELEASE_TAG=%s\nARTIFACT_SHA256=%s\n' "$RELEASE_TAG" "$ARTIFACT_SHA256" > "$site/release.lock"

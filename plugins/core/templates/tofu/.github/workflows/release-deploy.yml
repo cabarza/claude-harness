@@ -1,7 +1,8 @@
 # Despliega un release aprobado. Gestionado por `harness sync`: no editar en el repo.
 # Corre al mergear en main un PR que cambia releases/<ambiente>.lock. Lanza cd-prod.yml de cada repo en orden y espera;
 # si uno falla, los siguientes no salen y se abre un PR que deja el lock igual a lo que corre. No tiene credenciales de
-# AWS: cada repo comprueba por su cuenta quién aprobó el release. Relanzar la corrida es seguro.
+# AWS: cada repo comprueba por su cuenta quién aprobó el release. Relanzar la corrida es seguro:
+# si el release ya no es el vigente no hace nada, y la corrección cuenta lo que desplegaron los intentos anteriores.
 # Variables y secretos: los mismos de release-candidate.yml.
 name: release-deploy
 on:
@@ -33,6 +34,10 @@ jobs:
             releases/staging.lock) env=staging ;;
             *) echo "::error::Un release cambia solo releases/prod.lock o solo releases/staging.lock; cambió: $changed"; exit 1 ;;
           esac
+          if ! git cat-file -e "$GITHUB_SHA:releases/$env.lock" 2>/dev/null; then
+            echo "::notice::Se quitó releases/$env.lock (reversión del primer release): no hay nada que desplegar; lo que corre no cambia."
+            exit 0
+          fi
           git show "$BEFORE:releases/$env.lock" > "$RUNNER_TEMP/previous.lock" 2>/dev/null || rm -f "$RUNNER_TEMP/previous.lock"
           echo "env=$env" >> "$GITHUB_OUTPUT"
       - name: CLI harness (fijado al tag del plugin, §29 P7)
@@ -48,6 +53,7 @@ jobs:
           package-manager-cache: false
       - run: echo "$GITHUB_WORKSPACE/.harness-cli/plugins/core/bin" >> "$GITHUB_PATH"
       - id: deploy-token
+        if: steps.target.outputs.env != ''
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.DEPLOY_APP_CLIENT_ID }}
@@ -56,7 +62,9 @@ jobs:
           permission-actions: write
       - name: Desplegar en orden
         id: deploy
+        if: steps.target.outputs.env != ''
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           HARNESS_ACTIONS_TOKEN: ${{ steps.deploy-token.outputs.token }}
           TARGET: ${{ steps.target.outputs.env }}
         run: |
@@ -85,7 +93,7 @@ jobs:
           TARGET: ${{ steps.target.outputs.env }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          # Sin corrección el resultado es incierto (p. ej. se agotó el tiempo): el lock no se toca.
+          # Sin corrección el resultado es incierto (se agotó el tiempo o se canceló una corrida): el lock no se toca.
           if [ ! -f "$RUNNER_TEMP/correction.lock" ]; then echo "::notice::Sin corrección del lock: revisa la corrida y relánzala."; exit 0; fi
           branch="release/correccion-$TARGET"
           title="revert(release): $TARGET vuelve a lo que corre"
@@ -103,8 +111,9 @@ jobs:
           cat > "$RUNNER_TEMP/body.md" <<BODY
           El release a $TARGET falló: $RUN_URL
 
-          Este PR deja \`releases/$TARGET.lock\` igual a lo que quedó corriendo. Lo que se desplegó antes de la falla no
-          retrocede. Elige una:
+          Este PR deja \`releases/$TARGET.lock\` con lo que se desplegó y, en el resto, la versión anterior. Lo que se
+          desplegó antes de la falla no retrocede. Comprueba en la corrida que el repo que falló repuso su versión anterior
+          (las migraciones no se reponen). Elige una:
 
           - Si la falla fue pasajera, relanza la corrida; al terminar bien, este PR se cierra solo.
           - Si no, mergea este PR y corrige el problema. No se puede preparar otro release hasta hacer una de las dos.

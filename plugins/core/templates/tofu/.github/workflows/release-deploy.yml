@@ -1,0 +1,123 @@
+# Despliega un release aprobado. Gestionado por `harness sync`: no editar en el repo.
+# Corre al mergear en main un PR que cambia releases/<ambiente>.lock. Lanza cd-prod.yml de cada repo en orden y espera;
+# si uno falla, los siguientes no salen y se abre un PR que deja el lock igual a lo que corre. No tiene credenciales de
+# AWS: cada repo comprueba por su cuenta quién aprobó el release. Relanzar la corrida es seguro:
+# si el release ya no es el vigente no hace nada, y la corrección cuenta lo que desplegaron los intentos anteriores.
+# Variables y secretos: los mismos de release-candidate.yml.
+name: release-deploy
+on:
+  push:
+    branches: [main]
+    paths: ['releases/*.lock']
+permissions:
+  contents: read
+concurrency:
+  group: release-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 58
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Ambiente del release
+        id: target
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" -- 'releases/*.lock')
+          case "$changed" in
+            releases/prod.lock) env=prod ;;
+            releases/staging.lock) env=staging ;;
+            *) echo "::error::Un release cambia solo releases/prod.lock o solo releases/staging.lock; cambió: $changed"; exit 1 ;;
+          esac
+          if ! git cat-file -e "$GITHUB_SHA:releases/$env.lock" 2>/dev/null; then
+            echo "::notice::Se quitó releases/$env.lock (reversión del primer release): no hay nada que desplegar; lo que corre no cambia."
+            exit 0
+          fi
+          git show "$BEFORE:releases/$env.lock" > "$RUNNER_TEMP/previous.lock" 2>/dev/null || rm -f "$RUNNER_TEMP/previous.lock"
+          echo "env=$env" >> "$GITHUB_OUTPUT"
+      - name: CLI harness (fijado al tag del plugin, §29 P7)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/claude-harness
+          ref: v@@HARNESS_VERSION@@
+          path: .harness-cli
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: echo "$GITHUB_WORKSPACE/.harness-cli/plugins/core/bin" >> "$GITHUB_PATH"
+      - id: deploy-token
+        if: steps.target.outputs.env != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.DEPLOY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DEPLOY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          permission-actions: write
+      - name: Desplegar en orden
+        id: deploy
+        if: steps.target.outputs.env != ''
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          HARNESS_ACTIONS_TOKEN: ${{ steps.deploy-token.outputs.token }}
+          TARGET: ${{ steps.target.outputs.env }}
+        run: |
+          harness promote deploy --env "$TARGET" --release "$GITHUB_SHA" --request "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            --previous "$RUNNER_TEMP/previous.lock" --correction "$RUNNER_TEMP/correction.lock"
+      - id: write-token
+        if: always() && steps.target.outputs.env != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Cerrar la corrección pendiente
+        if: steps.deploy.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ steps.write-token.outputs.token }}
+          TARGET: ${{ steps.target.outputs.env }}
+        run: |
+          open=$(gh pr list --base main --head "release/correccion-$TARGET" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$open" ]; then gh pr close "$open" --comment "El despliegue se relanzó y terminó bien: ya no hace falta."; fi
+      - name: PR de corrección
+        if: failure() && steps.deploy.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ steps.write-token.outputs.token }}
+          TARGET: ${{ steps.target.outputs.env }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          # Sin corrección el resultado es incierto (se agotó el tiempo o se canceló una corrida): el lock no se toca.
+          if [ ! -f "$RUNNER_TEMP/correction.lock" ]; then echo "::notice::Sin corrección del lock: revisa la corrida y relánzala."; exit 0; fi
+          branch="release/correccion-$TARGET"
+          title="revert(release): $TARGET vuelve a lo que corre"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -q -C "$branch"
+          cp "$RUNNER_TEMP/correction.lock" "releases/$TARGET.lock"
+          git add "releases/$TARGET.lock"
+          if git diff --cached --quiet; then echo "::notice::El lock ya coincide con lo que corre."; exit 0; fi
+          git commit -q -m "$title"
+          if [ -n "${GH_TOKEN:-}" ]; then
+            git config --local "http.https://github.com/.extraheader" "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          fi
+          git push -q --force origin "$branch"
+          cat > "$RUNNER_TEMP/body.md" <<BODY
+          El release a $TARGET falló: $RUN_URL
+
+          Este PR deja \`releases/$TARGET.lock\` con lo que se desplegó y, en el resto, la versión anterior. Lo que se
+          desplegó antes de la falla no retrocede. Comprueba en la corrida que el repo que falló repuso su versión anterior
+          (las migraciones no se reponen). Elige una:
+
+          - Si la falla fue pasajera, relanza la corrida; al terminar bien, este PR se cierra solo.
+          - Si no, mergea este PR y corrige el problema. No se puede preparar otro release hasta hacer una de las dos.
+          BODY
+          open=$(gh pr list --base main --head "$branch" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$open" ]; then gh pr edit "$open" --body-file "$RUNNER_TEMP/body.md"
+          else gh pr create --base main --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/body.md"; fi

@@ -8,11 +8,15 @@ data "aws_region" "current" {}
 locals {
   account = data.aws_caller_identity.current.account_id
   region  = data.aws_region.current.region
-  # Ref y workflow que pueden asumir el rol de cada ambiente.
+  # Refs y workflows que pueden asumir el rol de cada ambiente. Con rehearsal, cd-prod.yml también despliega a
+  # staging: es el ensayo de un release del producto. El rol de prod no cambia.
   triggers = {
-    dev     = { ref = "refs/heads/develop", workflow = "cd-dev.yml@refs/heads/develop" }
-    staging = { ref = "refs/tags/*", workflow = "cd-staging.yml@refs/tags/*" }
-    prod    = { ref = "refs/heads/main", workflow = "cd-prod.yml@refs/heads/main" }
+    dev = [{ ref = "refs/heads/develop", workflow = "cd-dev.yml@refs/heads/develop" }]
+    staging = concat(
+      [{ ref = "refs/tags/*", workflow = "cd-staging.yml@refs/tags/*" }],
+      var.rehearsal ? [{ ref = "refs/heads/main", workflow = "cd-prod.yml@refs/heads/main" }] : [],
+    )
+    prod = [{ ref = "refs/heads/main", workflow = "cd-prod.yml@refs/heads/main" }]
   }
   # Un sitio estático tiene rol solo cuando su bucket y distribución están en static_targets.
   roles = {
@@ -48,10 +52,10 @@ data "aws_iam_policy_document" "trust" {
     condition {
       test     = "StringLike"
       variable = "token.actions.githubusercontent.com:sub"
-      values = [join(":", [
+      values = [for t in local.triggers[each.value.env] : join(":", [
         "repo:${var.github_owner}/${each.value.repo}",
-        "ref:${local.triggers[each.value.env].ref}",
-        "job_workflow_ref:${var.github_owner}/${each.value.repo}/.github/workflows/${local.triggers[each.value.env].workflow}",
+        "ref:${t.ref}",
+        "job_workflow_ref:${var.github_owner}/${each.value.repo}/.github/workflows/${t.workflow}",
       ])]
     }
   }

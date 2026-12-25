@@ -111,7 +111,7 @@ export function infraRisks(files, read) {
   const risks = new Set();
   const byDir = new Map();
   for (const f of files) {
-    if (f.startsWith('.github/') || /\.(tofu|tf\.json|tofu\.json)$/.test(f)) risks.add(f);
+    if (f.startsWith('.github/') || f.startsWith('releases/') || f === 'deploy/release.yaml' || /\.(tofu|tf\.json|tofu\.json)$/.test(f)) risks.add(f);
     else if (!f.startsWith('infra/')) continue;
     else if (f.includes('/.terraform/')) risks.add(f);
     else if (f.endsWith('.tf')) byDir.set(posix.dirname(f), [...(byDir.get(posix.dirname(f)) ?? []), f]);

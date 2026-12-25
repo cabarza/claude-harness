@@ -106,13 +106,24 @@ jobs:
       - name: Smoke
         if: env.AWS_ROLE != ''
         run: task deploy:smoke
+      - name: Lock para el release del producto
+        if: env.AWS_ROLE != ''
+        run: |
+          echo "COMMIT=$GITHUB_SHA" >> "$RUNNER_TEMP/release.lock"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: env.AWS_ROLE != ''
+        with:
+          name: release-lock
+          path: ${{ runner.temp }}/release.lock
+          retention-days: 90
       - id: done
         if: env.AWS_ROLE != ''
         run: echo "deployed=true" >> "$GITHUB_OUTPUT"
 
   promote:
     needs: release
-    if: needs.release.outputs.deployed == 'true'
+    # Con RELEASE_REPO, el PR a producción es el del release del producto (release-candidate.yml en el repo de infra).
+    if: needs.release.outputs.deployed == 'true' && vars.RELEASE_REPO == ''
     runs-on: ubuntu-latest
     permissions:
       contents: read

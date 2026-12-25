@@ -1,6 +1,6 @@
 # release-promotion: un release del producto, una aprobación
 
-Estado: propuesta, pendiente de aprobación.
+Estado: aprobado por el FDE el 2026-12-24.
 
 ## Intención
 Pasar a producción, con una sola aprobación de una persona, las versiones de todos los repos que ya están juntas en staging, y desplegarlas en orden. Hoy cada repo se promueve por su cuenta: el orden esquema → API → web depende de que alguien lo recuerde y ningún registro dice qué combinación se aprobó.
@@ -46,7 +46,8 @@ components:
 ### 1. Preparar: `release-candidate.yml`
 Lo lanza una persona a mano. Por cada componente toma la última corrida de staging y su artefacto `release-lock` (versión, commit y digest), que cada workflow de staging publica **después** de su prueba de humo. No abre el PR si:
 - la última corrida de staging de un componente falló o sigue en curso;
-- un componente nunca se promovió y no tiene artefacto vigente.
+- un componente nunca se promovió y no tiene artefacto vigente;
+- el último despliegue del coordinador falló y no se relanzó ni se mergeó su PR de corrección. Así el lock siempre dice lo que corre.
 
 Si el artefacto expiró y el commit es el mismo del lock actual, conserva esa versión como «sin cambios».
 
@@ -60,15 +61,15 @@ Una persona de `.github/prod-approvers` mergea el PR. El merge bot nunca mergea 
 ### 3. Desplegar: `release-deploy.yml`
 Se dispara cuando cambia `releases/*.lock` en `main`. Recorre todos los componentes en orden, incluidos los que no cambiaron:
 1. lanza el workflow de producción del repo, en su `main`, con un único dato: el commit del release;
-2. espera el resultado, con un límite de 45 minutos por componente;
-3. si falla, se detiene.
+2. espera el resultado, con un límite de 50 minutos para todo el release (la credencial de la App dura una hora);
+3. si falla, se detiene. Si se agota el tiempo no abre el PR de corrección, porque el despliegue podría seguir en curso: se relanza.
 
 Recorrer todos evita omitir algo que quedó pendiente de un release fallido.
 
 ### 4. Verificar en cada repo: `harness promote verify`
 `cd-prod.yml` no confía en quien lo lanza. Antes de pedir credenciales de AWS lee el repo de infra y exige que:
-- el commit sea el último de `main` que cambió ese lock, para que no se pueda repetir un release viejo;
-- venga de un PR cuyo `merged_by` sea una persona de `.github/prod-approvers` del propio repo;
+- el lock del commit indicado sea idéntico al que está hoy en `main`, para que no se pueda repetir un release viejo;
+- el último commit que cambió ese lock venga de un PR mergeado cuyo `merged_by` sea una persona de `.github/prod-approvers` del propio repo;
 - el lock tenga una entrada para este repo; el digest sale de ahí, no de un parámetro.
 
 Después sigue la comprobación actual: el tag de release apunta a ese digest en el registry (en sitios estáticos, SHA-256 del bundle). Si el digest ya está en producción, un contenedor no se redespliega y solo corre la prueba de humo; un sitio estático se vuelve a publicar, porque es idempotente.
@@ -78,7 +79,7 @@ Después sigue la comprobación actual: el tag de release apunta a ese digest en
 |---|---|
 | Esquema | API y web anteriores. Liquibase se detiene en el changeset que falló |
 | API | Esquema nuevo; la API vuelve sola a su digest anterior; web anterior |
-| Web | Esquema y API nuevos; la web vuelve a publicar la versión anterior |
+| Web | Esquema y API nuevos; la web vuelve a publicar la versión anterior, que lee del `release.lock` guardado en el bucket |
 
 `release-deploy.yml` abre un PR que deja el lock igual a lo que corre de verdad. La persona elige: relanzar la corrida si fue algo pasajero, o mergear ese PR. Para volver atrás más tarde se revierte el PR del release; el esquema no retrocede. Por eso toda migración debe funcionar con la API anterior y toda API con la web anterior.
 

@@ -28,7 +28,7 @@ Compara contra origin/<base>, no contra tu árbol de trabajo.
   (sin modo)         muestra qué cambiaría
   --check            igual, y sale con 1 si algún repo está desalineado (para CI)
   --apply            por repo: worktree temporal, rama chore/harness-<versión>, commit, push y PR hacia <base>.
-                     Exige que el tag v<versión> exista en <owner>/claude-harness (si no, aborta: los PRs quedarían en rojo)
+                     Exige que el tag v<versión> exista en <owner>/claude-harness y contenga esa versión (si no, aborta: los PRs quedarían en rojo)
   --owner            organización del tag; por defecto la del remoto origin de cada repo
   --skip-tag-check   no comprobar el tag (solo pruebas)
 `;
@@ -156,6 +156,11 @@ export async function run(argv, ctx) {
           if (!owner) { r.status = 'error'; r.detail = 'no pude deducir el owner para comprobar el tag; usa --owner'; continue; }
           const t = gh(ctx, ['api', `repos/${owner}/claude-harness/git/ref/tags/v${version}`]);
           if (t.status !== 0) { r.status = 'error'; r.detail = `el tag v${version} no existe en ${owner}/claude-harness: publícalo y reintenta (los PRs quedarían en rojo)`; continue; }
+          // El tag puede existir y apuntar a un commit anterior al cambio de versión.
+          const p = gh(ctx, ['api', `repos/${owner}/claude-harness/contents/package.json?ref=v${version}`, '-H', 'Accept: application/vnd.github.raw+json']);
+          let tagged = null;
+          try { if (p.status === 0) tagged = JSON.parse(p.stdout).version ?? null; } catch { /* respuesta ilegible */ }
+          if (tagged !== version) { r.status = 'error'; r.detail = tagged ? `el tag v${version} contiene la versión ${tagged}: apunta a otro commit; publica una versión nueva` : `no pude leer la versión del tag v${version} en ${owner}/claude-harness`; continue; }
         }
         const branch = `chore/harness-${version}`;
         let wt;

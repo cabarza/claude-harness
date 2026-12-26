@@ -298,8 +298,8 @@ Un PR hijo que solo cambia el contrato (`contracts/**`, YAML o JSON) todavía no
 ### Cambiar el harness y propagarlo (orden fijo)
 1. Cambia la plantilla o el CLI **y agrupa** lo que tengas pendiente: un release por tanda, no uno por hallazgo.
 2. `npm test` (incluye `actionlint` sobre todas las plantillas renderizadas y los casos reales del gate). La CI del harness lo repite.
-3. Mergea a `develop` del harness y publica el tag `v<versión>` (lo hace una persona).
-4. `harness sync <repos…> --apply`: abre un PR por repo con los workflows y el pin nuevos. Si el tag no existe aborta, para no dejar PRs en rojo.
+3. Mergea a `develop` el cambio con la versión nueva; **después**, el PR `develop → main` (la CI lo rechaza si esa versión ya tiene tag); y publica el tag `v<versión>` sobre `main`. Lo hace una persona. Un tag publicado no se mueve: si quedó mal, sube la versión.
+4. `harness sync <repos…> --apply`: abre un PR por repo con los workflows y el pin nuevos. Si el tag no existe o contiene otra versión, aborta, para no dejar PRs en rojo.
 5. Mergea esos PRs. `harness sync <repos…> --check` en cualquier momento dice qué repo quedó atrás.
 
 ### Antes de dar por bueno un workflow o una regla del gate

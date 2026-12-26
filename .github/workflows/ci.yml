@@ -24,6 +24,17 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
+      # Un PR develop → main sin subir la versión termina en un tag que apunta al código equivocado.
+      - name: La versión no está publicada
+        if: github.base_ref == 'main'
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          code=0; git ls-remote --exit-code --tags origin "refs/tags/v$version" > /dev/null || code=$?
+          case $code in
+            2) echo "v$version aún no tiene tag." ;;
+            0) echo "::error::v$version ya está publicada: mergea primero a develop el PR que sube la versión."; exit 1 ;;
+            *) echo "::error::No pude consultar los tags (git salió con $code)."; exit 1 ;;
+          esac
       - name: actionlint
         run: |
           set -euo pipefail

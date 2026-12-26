@@ -38,6 +38,7 @@ Decide si un PR se puede mergear sin una persona. Salidas (exit):
 En un PR hijo → padre no hay CI: exige la evidencia commiteada de \`harness evidence run\` para el código de HEAD.
 Con \`e2e: required\` en .harness/client.yaml de la base, padre → develop exige la evidencia de \`harness e2e run\`
 para el código de HEAD y sin casos fallidos; en un hijo, los escenarios que solo prueba e2e/ se difieren al padre.
+Un hijo que solo cambia el contrato (contracts/**, YAML o JSON) difiere sus escenarios sin test al padre.
 En un repo con infra/tofu el bot solo mergea recursos y data de AWS, variables, locals, outputs, llamadas a módulos
 locales, *.tfvars y documentación. .github/**, proveedores, backend y cualquier otro archivo de infra/ son human (S6).
 Un PR hacia main nunca es automatizable (§32 S7).
@@ -88,6 +89,15 @@ const e2eRequired = (cwd, base) => /^e2e:[ \t]*["']?required["']?[ \t]*(#.*)?\r?
 
 /** ¿Algún test de e2e/ en HEAD nombra el escenario? */
 const inE2eTests = (cwd, id) => git(['grep', '-q', '-E', `${id}([^0-9-]|-[^0-9]|$)`, 'HEAD', '--', 'e2e/*.spec.ts', 'e2e/*.test.ts'], { cwd, allowFail: true }) !== null;
+
+/**
+ * ¿El PR solo cambia el contrato de la API (contracts/**.yaml|yml|json)? Ahí todavía no hay código que probar.
+ * Sin detección de renombres: mover código a contracts/ también cuenta como tocar código.
+ */
+function onlyContract(cwd, base) {
+  const files = (git(['diff', '--name-only', '--no-renames', '--merge-base', base, 'HEAD'], { cwd, allowFail: true }) ?? '').split('\n').filter((f) => f && !isEvidence(f));
+  return files.length > 0 && files.every((f) => /^contracts\/.+\.(ya?ml|json)$/.test(f));
+}
 
 /** ¿La columna "Repo / capa" de la fila corresponde a este repo? (back + BD → piggy-bank-back) */
 export function rowIsOfRepo(row, repoName = '') {
@@ -219,17 +229,20 @@ export async function evaluate(o, ctx) {
   if (!inHub) {
     const required = [...new Set(scope.rows.flatMap((r) => r.escenarios))];
     const reports = o.reports?.length ? findReports(ctx.cwd, o.reports) : [];
+    // Lo que un hijo no puede probar todavía lo exige el PR padre: todo si es solo contrato; con e2e, lo que vive en e2e/.
+    const contract = pr.kind === 'child' && onlyContract(ctx.cwd, base);
+    const deferrable = (id) => contract || (e2e && pr.kind === 'child' && inE2eTests(ctx.cwd, id));
     if (repo.role === 'schema') add('escenarios', true, 'Repo de esquema: la evidencia es db-proof (checks en verde); los escenarios los prueban los repos de código.');
     else if (!required.length) add('escenarios', false, 'El plan de hijos no lista los escenarios de este PR.', 'human');
     // Sin evidencia vigente ya está bloqueado y se corrige solo: no lo conviertas en «requiere una persona».
     else if (!reports.length && unverified) add('escenarios', false, 'Sin casos que comprobar hasta que haya evidencia vigente.');
-    else if (!reports.length && !attested.length && !(e2e && pr.kind === 'child' && required.every((id) => inE2eTests(ctx.cwd, id)))) add('escenarios', false, 'Sin reportes JUnit: no se pudo comprobar que los escenarios tengan test.', 'human');
+    else if (!reports.length && !attested.length && !required.every(deferrable)) add('escenarios', false, 'Sin reportes JUnit: no se pudo comprobar que los escenarios tengan test.', 'human');
     else {
       const cases = [...attested, ...reports.flatMap((f) => { try { return parseJUnit(readFileSync(f, 'utf8')); } catch { return []; } })];
       const cov = computeCoverage({ scenarios: required, testcases: cases });
-      const deferred = e2e && pr.kind === 'child' ? cov.missing.filter((id) => inE2eTests(ctx.cwd, id)) : [];
+      const deferred = cov.missing.filter(deferrable);
       const bad = [...cov.missing.filter((id) => !deferred.includes(id)), ...cov.failing];
-      const later = deferred.length ? ` E2E, diferido al PR padre: ${deferred.join(', ')}.` : '';
+      const later = deferred.length ? ` ${contract ? 'Solo contrato' : 'E2E'}, diferido al PR padre: ${deferred.join(', ')}.` : '';
       add('escenarios', bad.length === 0, `${bad.length ? `Sin test en verde: ${bad.join(', ')}.` : `${required.length - deferred.length} escenario(s) con test en verde.`}${later}`);
     }
   }

@@ -31,6 +31,12 @@ variable "repos" {
   }
 }
 
+variable "rehearsal" {
+  description = "Permite ensayar un release del producto: el rol de staging acepta también cd-prod.yml en main."
+  type        = bool
+  default     = false
+}
+
 variable "ecr_repository_arns" {
   description = "ARN del repositorio ECR de cada repo container (salida del módulo ecr)."
   type        = map(string)

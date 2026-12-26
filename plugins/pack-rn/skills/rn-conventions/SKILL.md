@@ -30,7 +30,7 @@ Una sola base de código para Android, iOS y web. Las rutas son finas, la lógic
 9. **Tests:** Jest + React Native Testing Library para lógica y componentes (con MSW/handlers generados por orval para la API); E2E con Playwright sobre el build web y Maestro en Android (sin iOS en CI, U4). Cada test nombra su `SC-<KEY>-<n>-<m>`.
 10. **Build web:** `npx expo export --platform web` produce el artefacto estático que prueba Playwright y que se despliega. Verifica que compile en cada PR.
 11. **EAS:** el agente nunca ejecuta `eas submit` (deny por hook); `eas build`/`eas update` piden confirmación porque consumen cuota. El APK de Maestro en CI se construye con `expo prebuild` + Gradle.
-12. **Variables `EXPO_PUBLIC_*`** son públicas (van en el bundle): solo URLs y flags no sensibles. Ver mobile-security-privacy.
+12. **Variables `EXPO_PUBLIC_*`** son públicas (van en el bundle): solo URLs y flags no sensibles. Ver mobile-security-privacy. En **web**, la URL de la API se lee al abrir la app con `apiUrl()` (`src/config/runtime-config.ts`, desde `/config.js`) y no de `EXPO_PUBLIC_API_URL`: el bundle probado en staging es el que va a producción.
 13. **pnpm** como gestor; dependencias nativas con `npx expo install` para versiones compatibles con el SDK.
 
 ## Patrón

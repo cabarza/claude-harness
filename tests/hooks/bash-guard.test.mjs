@@ -256,6 +256,14 @@ describe('higiene de git del agente', () => {
   test('allow: git worktree add', () => assert.equal(decision('git worktree add -b x /tmp/wt origin/develop'), null));
 });
 
+describe('bash-guard: harness promote', () => {
+  test('desplegar un release lo hace la CI; lo demás solo lee', () => {
+    for (const c of ['harness promote deploy --env prod', 'cd /x && ./plugins/core/bin/harness promote deploy --env staging']) assert.equal(decision(c), 'deny', c);
+    assert.notEqual(decision('harness promote verify --help'), 'deny');
+    assert.equal(decision('echo x > releases/prod.lock'), 'deny');
+  });
+});
+
 describe('bash-guard: harness env', () => {
   const d = (c) => evaluateBash(c, { currentBranch: 'feature/X-1-a', protectedBranches: ['main', 'develop'] }).decision;
   test('apply en dev o staging pasa; prod, all o sin ambiente pide confirmación', () => {

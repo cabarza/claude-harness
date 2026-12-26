@@ -20,6 +20,7 @@ module "github_oidc" {
   repos               = var.repos
   ecr_repository_arns = module.ecr.repository_arns
   static_targets      = var.static_targets
+  rehearsal           = var.rehearsal
 }
 
 module "host_role" {

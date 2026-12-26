@@ -47,6 +47,12 @@ describe('harness sync', () => {
     assert.deepEqual(ch.map((c) => c.path).sort(), ['.github/workflows/infra-apply.yml', '.github/workflows/infra-plan.yml']);
     for (const c of ch) assert.equal(c.after, render(tpl(`tofu/${c.path}`), { HARNESS_VERSION: '9.9.9' }));
   });
+  test('plan: re-renderiza los workflows del coordinador de releases', () => {
+    const r = repo({ '.github/workflows/release-candidate.yml': 'name: x\n', '.github/workflows/release-deploy.yml': 'name: x\n' });
+    const ch = plan({ cwd: r.dir, ref: 'origin/develop', version: '9.9.9' });
+    assert.equal(ch.length, 2);
+    for (const c of ch) assert.equal(c.after, render(tpl(`tofu/${c.path}`), { HARNESS_VERSION: '9.9.9' }));
+  });
   test('no agrega merge-bot.yml a un repo que no lo tiene; repo al día → sin cambios', () => {
     const r = repo({ '.github/workflows/ci.yml': CI_OLD.replace('v0.2.10', 'v9.9.9') });
     assert.deepEqual(plan({ cwd: r.dir, ref: 'origin/develop', version: '9.9.9' }), []);

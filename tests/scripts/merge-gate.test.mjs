@@ -466,6 +466,14 @@ describe('repo de infra: el bot no mergea lo que esquive el plan-gate (S6)', () 
     assert.ok(failed(r).includes('infra'), r.err);
   });
 
+  test('el lock de un release y su lista de componentes los mergea una persona', async () => {
+    for (const f of ['releases/prod.lock', 'deploy/release.yaml']) {
+      const r = await infra(infraRepo({ [f]: 'x\n' }));
+      assert.match(item(r).detail, new RegExp(f), r.err);
+      assert.equal(r.decision, 'human');
+    }
+  });
+
   const routine = {
     'recursos, variables y locals de AWS': tf('variable "a" {\n  default = "}"\n}\nlocals {\n  b = "${var.a}-{"\n}\nresource "aws_ssm_parameter" "p" {\n  name  = "/a/staging/${local.b}"\n  value = <<-EOT\n    {"k": "${var.a}"}\n    EOT\n}\noutput "o" {\n  value = aws_ssm_parameter.p.name\n}\n'),
     'módulo local dentro de infra/tofu': tf('module "m" {\n  source = "./modules/x"\n}\n'),
@@ -582,5 +590,60 @@ describe('merge-gate: e2e required', () => {
 
     const child = appRepo({ head: `feature/${ID}--api`, required: false, changes: { 'e2e/x.spec.ts': 'SC-TND-7-1 SC-TND-7-2' } });
     assert.notEqual((await gate(child, h)).decision, 'merge');
+  });
+});
+
+describe('merge-gate: hijo de solo contrato', () => {
+  const head = `feature/${ID}--contrato`;
+  const spec = { 'contracts/openapi.yaml': 'openapi: 3.1.0\n' };
+  const item = (res) => res.items.find((i) => i.id === 'escenarios');
+  function contractRepo(changes, testcases = []) {
+    const r = codeRepo(changes);
+    r.run('branch', '-m', head);
+    attest(r, head, testcases);
+    return r;
+  }
+  const child = (r, h) => gate(r, h, [], { head, evidence: false });
+
+  test('sin tests: sus escenarios se difieren al PR padre → merge', async () => {
+    const res = await child(contractRepo(spec), await hub());
+    assert.equal(res.decision, 'merge', JSON.stringify(res.items));
+    assert.match(item(res).detail, /diferidos? al PR padre: SC-TND-7-1, SC-TND-7-2/);
+  });
+  test('con evidencia de tests de otros escenarios → merge', async () => {
+    const res = await child(contractRepo(spec, [{ name: 'SC-TND-3-1 otro', status: 'passed' }]), await hub());
+    assert.equal(res.decision, 'merge', JSON.stringify(res.items));
+  });
+  test('un escenario suyo en rojo no se difiere → blocked', async () => {
+    const res = await child(contractRepo(spec, [{ name: 'SC-TND-7-1 agrega', status: 'failed' }]), await hub());
+    assert.equal(res.decision, 'blocked', JSON.stringify(res.items));
+    assert.match(item(res).detail, /Sin test en verde: SC-TND-7-1\./);
+  });
+  test('contrato más código → human', async () => {
+    const res = await child(contractRepo({ ...spec, 'src/carrito/a.ts': 'export const a = 1;\n' }), await hub());
+    assert.equal(res.decision, 'human', JSON.stringify(res.items));
+    assert.deepEqual(failed(res), ['escenarios']);
+  });
+  test('mover código a contracts/ no es solo contrato → human', async () => {
+    const r = codeRepo(spec);
+    r.write('src/carrito/a.json', '{"a": 1, "b": 2, "c": 3}\n'); r.commit('chore: base');
+    r.run('update-ref', `refs/remotes/origin/feature/${ID}`, 'HEAD');
+    r.run('branch', '-m', head);
+    r.run('mv', 'src/carrito/a.json', 'contracts/a.json'); r.commit('refactor: mueve');
+    attest(r, head);
+    const res = await child(r, await hub({ rutas: '`src/carrito/`, `contracts/`' }));
+    assert.equal(res.decision, 'human', JSON.stringify(res.items));
+    assert.ok(failed(res).includes('escenarios'));
+  });
+  test('sin evidencia vigente sigue bloqueado', async () => {
+    const r = codeRepo(spec);
+    r.run('branch', '-m', head);
+    assert.equal((await child(r, await hub())).decision, 'blocked');
+  });
+  test('el padre no difiere aunque solo cambie el contrato', async () => {
+    const r = codeRepo(spec);
+    r.run('branch', '-f', `feature/${ID}`, 'HEAD');
+    const res = await gate(r, await hub(), [], { head: `feature/${ID}`, base: 'develop' });
+    assert.ok(failed(res).includes('escenarios'), JSON.stringify(res.items));
   });
 });

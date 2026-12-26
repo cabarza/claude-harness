@@ -26,9 +26,9 @@ function repo(files) {
   sh(dir, 'remote', 'add', 'origin', origin); sh(dir, 'push', '-q', '-u', 'origin', 'develop');
   return { dir, origin };
 }
-function fakeGh(logFile, { tag = true } = {}) {
+function fakeGh(logFile, { tag = true, tagged = '9.9.9' } = {}) {
   const f = join(root, `gh${n++}`);
-  writeFileSync(f, `#!/bin/sh\necho "$@" >> ${logFile}\ncase "$1 $2" in\n  "api repos/acme/claude-harness/git/ref/tags/v9.9.9") ${tag ? 'exit 0' : 'exit 1'};;\n  "pr create") echo "https://example.invalid/pr/1"; exit 0;;\nesac\nexit 0\n`);
+  writeFileSync(f, `#!/bin/sh\necho "$@" >> ${logFile}\ncase "$1 $2" in\n  "api repos/acme/claude-harness/git/ref/tags/v9.9.9") ${tag ? 'exit 0' : 'exit 1'};;\n  "api repos/acme/claude-harness/contents/package.json?ref=v9.9.9") ${tagged ? `echo '{"version":"${tagged}"}'; exit 0` : 'exit 1'};;\n  "pr create") echo "https://example.invalid/pr/1"; exit 0;;\nesac\nexit 0\n`);
   chmodSync(f, 0o755);
   return f;
 }
@@ -66,6 +66,16 @@ describe('harness sync', () => {
     assert.equal(await run([a.dir, b.dir, '--version', '9.9.9', '--check'], f.ctx), 1);
     f = fakeCtx(root, {});
     assert.equal(await run([b.dir, '--version', '9.9.9', '--check'], f.ctx), 0);
+  });
+  test('--apply: aborta si el tag apunta a otra versión o no se puede comprobar', async () => {
+    for (const [tagged, re] of [['9.9.8', /el tag v9\.9\.9 contiene la versión 9\.9\.8/], [null, /no pude leer la versión del tag v9\.9\.9/]]) {
+      const r = repo({ '.github/workflows/ci.yml': CI_OLD }); const log = join(root, `log${n++}`);
+      const f = fakeCtx(root, { HARNESS_GH_BIN: fakeGh(log, { tagged }) });
+      assert.equal(await run([r.dir, '--version', '9.9.9', '--apply', '--owner', 'acme'], f.ctx), 1);
+      assert.match(f.stdout, re);
+      assert.doesNotMatch(readFileSync(log, 'utf8'), /pr create/);
+      assert.equal(sh(r.dir, 'ls-remote', '--heads', 'origin', 'chore/harness-9.9.9'), '');
+    }
   });
   test('--apply: sin tag aborta y no toca nada', async () => {
     const a = repo({ '.github/workflows/ci.yml': CI_OLD }); const log = join(root, 'gh1.log');

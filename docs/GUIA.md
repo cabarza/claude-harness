@@ -71,7 +71,7 @@ Las skills se cargan solas cuando la tarea coincide con su descripción. No hace
 | `ci-pipelines` · `ci-failure-triage` · `supply-chain` | workflows, fallas de CI, dependencias | GHA + Taskfile, secretos OIDC, SBOM y firma, diagnóstico de fallas |
 | `handoff-docs` | `/handoff` | ADRs, runbooks, ownership, revocación |
 
-*Fase 2: Spring Boot, iOS, Trello/GitHub Issues, `release-promotion`, `postgres-data-protection`.*
+*Fase 2: Spring Boot, iOS, Trello/GitHub Issues, `postgres-data-protection`. `release-promotion` ya está: §20.*
 
 ## 5. Comandos
 | Comando | Uso |
@@ -163,6 +163,8 @@ develop ──► feature/PROJ-123-login-otp            (padre, efímera)
 | 5 | Revisa staging y **mergea el PR de promoción** (debes estar en `.github/prod-approvers`). Primero el repo de esquema, después la API y al final la web | `cd-prod.yml` comprueba el tag de release del digest y despliega **el mismo digest** a prod → smoke |
 | 6 | — | Si el healthcheck falla: el host vuelve al digest anterior y la CI abre un PR que revierte el lock |
 | 7 | Mergea el PR `main → develop` | `sync-develop.yml` lo abre tras cada cambio en `main` |
+
+Si el producto tiene varios repos, un solo PR puede aprobar y desplegar todos en orden: ver §20.
 
 Antes del primer despliegue (una vez por proyecto, lo hace una persona): aplicar el OpenTofu del repo de infraestructura (`harness scaffold tofu`), personalizar el `sub` OIDC de cada repo (acuerdo §31 D5), copiar los outputs (`AWS_ROLE`, `REGISTRY`) a `deploy/` de cada repo por PR, cargar los secretos en SSM (`harness secrets`, acuerdo §32) y crear `.github/prod-approvers`.
 
@@ -437,3 +439,38 @@ Solo lee GitHub y las sesiones locales de Claude Code. Tarda algunos minutos: co
 - *deploys* mide jobs de staging correctos, no rollbacks.
 - Los merges que el agente hace con tu cuenta se cuentan como persona.
 - Sin datos: falsos positivos de hooks, eficiencia del fan-out y líneas base.
+
+## 20. Release del producto (`harness promote`)
+Para productos con varios repos: un solo PR, en el repo de infra, aprueba las versiones de todos y las despliega en orden. Reemplaza los pasos 4 (PR por repo) y 5 del flujo C en los repos que definan `RELEASE_REPO`; los demás siguen igual.
+
+### Ponerlo en marcha (una vez, lo hace una persona)
+1. Crea la **GitHub App de despliegue** con el permiso *Actions: Read and write* y nada más. Instálala en los repos que se despliegan. **No la instales en el repo de infra:** su llave podría lanzar `infra-apply.yml`.
+2. En el repo de infra, carga sus credenciales. Las de la App de release ya deben estar ahí:
+   ```bash
+   gh variable set DEPLOY_APP_CLIENT_ID -R <owner>/<infra> --body <Client ID>
+   gh secret set DEPLOY_APP_PRIVATE_KEY -R <owner>/<infra> < clave.pem
+   ```
+3. La App de release debe estar instalada en el repo de infra y en los repos que se despliegan.
+4. Declara los repos en `deploy/release.yaml` del repo de infra, en orden de despliegue (esquema, API, web), y lleva ese archivo y los dos workflows a `main`.
+5. En cada repo que se despliega: `.github/prod-approvers` con quienes pueden aprobar, los `cd-staging.yml` y `cd-prod.yml` nuevos en `main`, y la variable:
+   ```bash
+   gh variable set RELEASE_REPO -R <owner>/<repo> --body <owner>/<infra>
+   ```
+6. En la web, `/config.js` se carga antes que la app y la URL de la API se lee con `apiUrl()`. `task release:build` lo comprueba.
+
+### Publicar un release
+| # | Persona | Automático |
+|---|---|---|
+| 1 | Lanza `release-candidate` en el repo de infra: `gh workflow run release-candidate.yml -R <owner>/<infra> --ref main` | Reúne lo que está en staging y abre (o actualiza) el PR con versiones y tickets. Si el último despliegue a staging de un repo falló, no lo abre y dice por qué |
+| 2 | Revisa y **mergea el PR** hacia `main` | `release-deploy` lanza `cd-prod.yml` de cada repo en orden y espera |
+| 3 | — | Cada repo comprueba que el release sea el vigente y que lo haya mergeado una persona de su `prod-approvers`; recién ahí pide credenciales |
+
+### Si algo falla
+- Los repos siguientes no se despliegan. La API y la web reponen su versión anterior si falla el despliegue o la prueba de humo (la primera vez que se publica no hay versión que reponer). El esquema no retrocede.
+- Se abre un PR que deja el lock igual a lo que corre. Elige una: **relanzar** la corrida de `release-deploy` si la falla fue pasajera (al terminar bien, ese PR se cierra solo), o **mergear** el PR. Hasta entonces no se puede preparar otro release.
+- Si no hace falta ese PR (el lock ya coincide) o lo cerraste, y necesitas publicar un arreglo: comprueba que `releases/prod.lock` sea lo que corre y lanza `release-candidate` con `-f continuar=true`.
+- Si se agota el tiempo (50 minutos) o se cancela una corrida no se abre ese PR, porque un despliegue puede seguir en curso: revisa la corrida del repo y relanza `release-deploy`.
+- **Volver atrás** después de un release correcto: botón *Revert* del PR del release, y mergea el PR que crea. No revierte migraciones. Revertir el primer release solo borra el lock: lo que corre no cambia.
+
+### Ensayar en staging
+Pon `rehearsal = true` en el repo de infra (OpenTofu), que deja al rol de staging aceptar `cd-prod.yml`, y lanza `release-candidate.yml` con `-f env=staging`. El recorrido es el mismo, con `releases/staging.lock`, y vuelve a desplegar todo aunque no haya cambios. Apágalo al terminar.

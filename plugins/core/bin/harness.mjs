@@ -27,6 +27,7 @@ const COMMANDS = {
   evidence: 'evidence.mjs',
   e2e: 'e2e.mjs',
   metrics: 'metrics.mjs',
+  promote: 'promote.mjs',
 };
 
 function usage() {

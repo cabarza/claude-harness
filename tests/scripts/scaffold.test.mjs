@@ -60,7 +60,8 @@ describe('harness scaffold', () => {
     }
     const tofu = tmp();
     assert.equal(await run(['tofu', '--dest', tofu, ...VARS], fakeCtx(tofu, {}).ctx), 0);
-    assert.ok(!existsSync(join(tofu, 'deploy')), 'el repo de infraestructura no despliega');
+    assert.ok(!existsSync(join(tofu, 'deploy', 'targets')), 'el repo de infraestructura no despliega');
+    assert.ok(existsSync(join(tofu, 'deploy', 'release.yaml')), 'coordina los releases del producto');
     assert.match(readFileSync(join(tofu, 'infra', 'tofu', 'modules', 'ecr', 'main.tf'), 'utf8'), /image_tag_mutability = "IMMUTABLE"/);
     assert.match(readFileSync(join(tofu, 'infra', 'tofu', 'modules', 'github-oidc', 'main.tf'), 'utf8'), /job_workflow_ref:/);
   });

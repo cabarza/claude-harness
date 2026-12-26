@@ -2,11 +2,31 @@
 # deploy/envs/prod.lock en main. Despliega el mismo digest que pasó la verificación en staging, sin reconstruir.
 # Gate: quien mergea está en .github/prod-approvers (lo mantiene una persona, bajo CODEOWNERS) y el digest del
 # lock tiene el tag de release en el registry (solo cd-staging lo pone, tras la verificación).
+#
+# Con la variable RELEASE_REPO (owner/repo de infra) manda el release del producto: lo lanza release-deploy.yml y el
+# digest sale de releases/<ambiente>.lock de ese repo, tras comprobar que una persona de prod-approvers lo mergeó.
+# Lanzarlo a mano no sirve para desplegar otra cosa. Sin RELEASE_REPO, manda el PR que cambia deploy/envs/prod.lock.
 name: cd-prod
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('cd-prod {0} {1} {2}', inputs.env, inputs.release, inputs.request) || format('cd-prod {0}', github.sha) }}
 on:
   push:
     branches: [main]
     paths: ['deploy/envs/prod.lock']
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Commit del release aprobado en el repo de infra
+        required: true
+        type: string
+      env:
+        description: Ambiente (staging es un ensayo)
+        type: choice
+        options: [prod, staging]
+        default: prod
+      request:
+        description: Identificador que pone el coordinador
+        required: true
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -19,22 +39,72 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    env:
+      EVENT: ${{ github.event_name }}
+      RELEASE_ENV: ${{ inputs.env || 'prod' }} # no «TARGET»: deploy.env lo define y pisaría el del job
+      RELEASE_REPO: ${{ vars.RELEASE_REPO }}
     steps:
+      - name: Modo de despliegue
+        id: mode
+        run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Producción solo se despliega desde main."; exit 1; }
+          case "$EVENT:${RELEASE_REPO:+release}" in
+            push:) ;;
+            workflow_dispatch:release) echo "name=${RELEASE_REPO#*/}" >> "$GITHUB_OUTPUT" ;;
+            push:release) echo "::error::Este repo se despliega con el release del producto ($RELEASE_REPO), no con prod.lock."; exit 1 ;;
+            *) echo "::error::Sin RELEASE_REPO, producción se despliega mergeando el PR que cambia deploy/envs/prod.lock."; exit 1 ;;
+          esac
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Quien mergea está autorizado para prod
+        if: github.event_name == 'push'
         env:
           ACTOR: ${{ github.actor }}
         run: |
           [ -f .github/prod-approvers ] || { echo "::error::Falta .github/prod-approvers (lo crea una persona)."; exit 1; }
           grep -qxF "$ACTOR" .github/prod-approvers || { echo "::error::$ACTOR no está en .github/prod-approvers."; exit 1; }
-      - name: Configuración de prod y lock
+      - id: release-token
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ steps.mode.outputs.name }}
+          permission-contents: read
+          permission-pull-requests: read
+      - name: CLI harness (fijado al tag del plugin, §29 P7)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/claude-harness
+          ref: v@@HARNESS_VERSION@@
+          path: .harness-cli
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Una persona autorizada aprobó este release
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ steps.release-token.outputs.token }}
+          RELEASE: ${{ inputs.release }}
         run: |
-          deploy/scripts/load-env.sh prod >> "$GITHUB_ENV"
-          grep -E '^(RELEASE_TAG|IMAGE_DIGEST)=' deploy/envs/prod.lock >> "$GITHUB_ENV"
+          [ -f .github/prod-approvers ] || { echo "::error::Falta .github/prod-approvers (lo crea una persona)."; exit 1; }
+          .harness-cli/plugins/core/bin/harness promote verify --release-repo "$RELEASE_REPO" --release "$RELEASE" --env "$RELEASE_ENV" \
+            --repo "${GITHUB_REPOSITORY#*/}" --approvers .github/prod-approvers --out "$RUNNER_TEMP/release.lock"
+      - name: Lock del PR de promoción
+        if: github.event_name == 'push'
+        run: cp deploy/envs/prod.lock "$RUNNER_TEMP/release.lock"
+      - name: Configuración del ambiente y lock
+        run: |
+          deploy/scripts/load-env.sh "$RELEASE_ENV" >> "$GITHUB_ENV"
+          grep -E '^(RELEASE_TAG|IMAGE_DIGEST)=' "$RUNNER_TEMP/release.lock" >> "$GITHUB_ENV"
       - name: Prod configurado
-        run: '[ -n "$AWS_ROLE" ] || { echo "::error::AWS_ROLE vacío en deploy/envs/prod.env."; exit 1; }'
+        run: '[ -n "$AWS_ROLE" ] || { echo "::error::AWS_ROLE vacío en deploy/envs/$RELEASE_ENV.env."; exit 1; }'
       - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ env.AWS_ROLE }}
@@ -44,21 +114,45 @@ jobs:
           tagged=$(aws ecr describe-images --repository-name "$IMAGE_NAME" --image-ids "imageTag=$RELEASE_TAG" \
             --query 'imageDetails[0].imageDigest' --output text)
           [ "$tagged" = "$IMAGE_DIGEST" ] || { echo "::error::$RELEASE_TAG apunta a $tagged, no a $IMAGE_DIGEST."; exit 1; }
+      - name: Lo que ya corre
+        id: current
+        run: |
+          [ "$EVENT" = workflow_dispatch ] || exit 0
+          if ! current=$(aws ssm get-parameter --name "/$PROJECT_SLUG/$RELEASE_ENV/deploy/$IMAGE_NAME" --query Parameter.Value --output text 2> "$RUNNER_TEMP/aws.err"); then
+            grep -q ParameterNotFound "$RUNNER_TEMP/aws.err" || { cat "$RUNNER_TEMP/aws.err" >&2; exit 1; }
+            current=''
+          fi
+          if [[ "$current" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            printf 'RELEASE_TAG=anterior-%s\nIMAGE_DIGEST=%s\n' "${current:7:12}" "$current" > "$RUNNER_TEMP/published.lock"
+          fi
+          # Un release recorre todos los repos: el que no cambió solo repite la prueba de humo. Un ensayo siempre despliega.
+          if [ "$RELEASE_ENV" = prod ] && [ "$current" = "$IMAGE_DIGEST" ]; then echo "::notice::$RELEASE_TAG ya está en prod."; echo "skip=true" >> "$GITHUB_OUTPUT"; fi
       - uses: arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52 # v3.0.0
         with:
           version: 3.x
           repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Deploy a prod
+      - name: Deploy
+        id: deploy
+        if: steps.current.outputs.skip != 'true'
         run: |
-          task deploy:run ENV=prod LOCK=deploy/envs/prod.lock
-          aws ssm put-parameter --overwrite --type String --name "/$PROJECT_SLUG/prod/deploy/$IMAGE_NAME" --value "$IMAGE_DIGEST" > /dev/null
+          task deploy:run ENV="$RELEASE_ENV" LOCK="$RUNNER_TEMP/release.lock"
+          aws ssm put-parameter --overwrite --type String --name "/$PROJECT_SLUG/$RELEASE_ENV/deploy/$IMAGE_NAME" --value "$IMAGE_DIGEST" > /dev/null
       - name: Smoke
         run: task deploy:smoke
+      # host.sh solo vuelve atrás si falla el healthcheck; si falla el smoke, la versión nueva ya está corriendo.
+      - name: Reponer la versión anterior
+        if: failure() && github.event_name == 'workflow_dispatch' && (steps.deploy.outcome == 'failure' || steps.deploy.outcome == 'success')
+        run: |
+          if [ "$KIND" = migration ]; then echo "::notice::Las migraciones no se revierten solas."; exit 0; fi
+          if [ ! -f "$RUNNER_TEMP/published.lock" ]; then echo "::warning::Primer despliegue: no hay versión anterior que reponer."; exit 0; fi
+          task deploy:run ENV="$RELEASE_ENV" LOCK="$RUNNER_TEMP/published.lock"
+          aws ssm put-parameter --overwrite --type String --name "/$PROJECT_SLUG/$RELEASE_ENV/deploy/$IMAGE_NAME" \
+            --value "$(sed -n 's/^IMAGE_DIGEST=//p' "$RUNNER_TEMP/published.lock")" > /dev/null
 
   # Si prod falla, el host ya volvió al digest anterior (servicios). Este PR alinea el lock con lo que corre.
   revert:
     needs: deploy
-    if: failure()
+    if: failure() && github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: read

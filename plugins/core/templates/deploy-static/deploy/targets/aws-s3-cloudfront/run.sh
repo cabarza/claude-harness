@@ -23,12 +23,15 @@ fi
 echo "$ARTIFACT_SHA256  $art" | sha256sum --check --strict -
 
 site=$(mktemp -d)
-tar -xzf "$art" -C "$site"
+# -m: con la fecha del build, `aws s3 sync` omitiría un index.html del mismo tamaño que el publicado (p. ej. al reponer).
+tar -xzmf "$art" -C "$site"
 cp "$config" "$site/config.js"
-# Assets con hash: caché larga. HTML y config.js: sin caché, para que un deploy se vea al instante.
+# Qué versión está publicada: cd-prod.yml la repone si el siguiente despliegue falla. No es un dato sensible.
+printf 'RELEASE_TAG=%s\nARTIFACT_SHA256=%s\n' "$RELEASE_TAG" "$ARTIFACT_SHA256" > "$site/release.lock"
+# Assets con hash: caché larga. HTML, config.js y release.lock: sin caché, para que un deploy se vea al instante.
 aws s3 sync "$site" "s3://$BUCKET" --delete --only-show-errors \
-  --exclude '*.html' --exclude config.js --cache-control 'public,max-age=31536000,immutable'
+  --exclude '*.html' --exclude config.js --exclude release.lock --cache-control 'public,max-age=31536000,immutable'
 aws s3 sync "$site" "s3://$BUCKET" --delete --only-show-errors \
-  --exclude '*' --include '*.html' --include config.js --cache-control 'no-cache'
+  --exclude '*' --include '*.html' --include config.js --include release.lock --cache-control 'no-cache'
 aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths '/*' --query Invalidation.Id --output text
 echo "run: $RELEASE_TAG publicado en $env_name"

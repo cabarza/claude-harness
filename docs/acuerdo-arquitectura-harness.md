@@ -635,7 +635,7 @@ Bloquean en todos los tiers; el hook local no basta.
 - **Tier bajo:** un solo agente con TDD, sin fan-out.
 - **Contexto mínimo por subagente:** la propuesta, el contrato, sus rutas y sus SC. Devuelve JSON `{branch, commits, tests, pendientes}`.
 - **Hook `SubagentStop`:** `verify --changed` + `test-integrity` en el worktree.
-- **Medición:** el fan-out se mide con la métrica 7. Si no la cumple, se desactiva.
+- **Medición:** el fan-out se informa en la métrica 7. Desactivarlo exige antes una prueba comparativa: los mismos tickets con y sin fan-out.
 
 ## 22. Catálogo actualizado (cambios sobre §6, §7 y §12)
 **Skills nuevas (4):**
@@ -685,7 +685,7 @@ Bloquean en todos los tiers; el hook local no basta.
 |---|---|---|
 | **0: guardrails** | semana 1 | 100 % de las pruebas de abuso en verde (ver lista) y checklist humano completo (ver lista) |
 | **MVP** | semanas 2–3 | **10 PRs** mergeados a `develop` (al menos 3 con fan-out), **al menos 1 release desplegado en EC2 staging vía GHA**, 0 escapes |
-| **Fase 2** | semanas 4–6 | 25 PRs acumulados y las 8 métricas en verde. Se activan NestJS/RN, el gate de mutation en tier medio, `flaky-investigator` y `release-promotion` |
+| **Fase 2** | semanas 4–6 | 25 PRs acumulados y 7 métricas en verde (la 7 es informativa), medidas desde el inicio de la fase. Se activan NestJS/RN, el gate de mutation en tier medio, `flaky-investigator` y `release-promotion` |
 
 **Fase 0: pruebas de abuso** de todos los hooks:
 - deny, aislamiento, remote-check, `test-integrity` y `locked-tests`;
@@ -702,12 +702,12 @@ Bloquean en todos los tiers; el hook local no basta.
 **Métricas (8):**
 1. 0 escapes: secretos, PII, contrato, migración o defecto crítico. **Cualquier escape congela el avance de fase.**
 2. spec-coverage = 100 %.
-3. Tokens/PR ≤ línea base (en greenfield, contra el presupuesto del perfil).
+3. Tokens por cambio ≤ línea base + 20 % (mediana; la línea base es lo cerrado antes de la fase).
 4. Tiempo hasta el PR verde, con E2E p95 < 15 min.
 5. Flaky < 2 %.
 6. Falsos positivos de hooks < 10 % (límite 20 %).
-7. Eficiencia del fan-out: tiempo de pared −30 % con ≤ 1,5× tokens.
-8. Deploys sin rollback ≥ 90 %.
+7. Eficiencia del fan-out (informativa, no bloquea la fase): tiempo de pared −30 % con ≤ 1,5× tokens, si se hace la prueba comparativa.
+8. Deploys sin rollback ≥ 90 %, sin contar los que no llegaron al servidor (se informan aparte).
 
 ## 24. Herramientas y licencias (todas de uso libre y gratuito)
 | Área | Herramienta | Licencia / costo |

@@ -167,3 +167,19 @@ test('sin perfil, la carpeta padre de dos repos no se lee; se avisa y --sessions
     assert.doesNotMatch(withRoot.warnings.join('\n'), /no se leyeron/);
   } finally { s.cleanup(); rmSync(parent, { recursive: true, force: true }); }
 });
+
+const deploy = (ok, reached = null) => ({ repo: 'o/api', ok, reached, at: t(12) });
+test('los despliegues que no llegaron al servidor se cuentan aparte y a la vista', () => {
+  const deploys = [...Array.from({ length: 9 }, () => deploy(true)), deploy(false), deploy(false, 'no-iniciado'), deploy(false, 'servidor-apagado')];
+  const m = metric(buildReport({ ...fixture(), repos: [specs, { ...api, deploys, notes: ['no se pudo leer un log'] }] }), 'deploys');
+  assert.deepEqual([m.value, m.state], ['9 de 10 (90 %)', 'verde']);
+  assert.match(m.detail, /no llegaron al servidor: 2 \(1 no iniciado, 1 servidor apagado\)/);
+  const none = metric(buildReport({ ...fixture(), repos: [specs, { ...api, deploys: [deploy(false, 'no-iniciado')] }] }), 'deploys');
+  assert.equal(none.state, 'sin-datos');
+  assert.match(none.detail, /no llegaron al servidor: 1/);
+});
+test('los avisos de lectura no marcan el repo como incompleto', () => {
+  const r = buildReport({ ...fixture(), repos: [specs, { ...api, notes: ['log ilegible'] }] });
+  assert.match(r.warnings.join('\n'), /api: log ilegible/);
+  assert.equal(metric(r, 'deploys').state, 'verde');
+});

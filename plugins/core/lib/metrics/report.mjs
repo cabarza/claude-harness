@@ -58,12 +58,15 @@ function changeReport(id, { usage, waits, prs, incomplete, coverage }) {
 
 function metrics({ changes, prs, ci, deploys, escapes, incomplete }) {
   const none = (id, detail, value = '—') => ({ id, value, state: 'sin-datos', detail });
-  const ratio = (id, good, total, passes, { detail, unit }) => {
+  const ratio = (id, good, total, passes, { detail, unit, extra = '' }) => {
     if (incomplete) return none(id, 'datos de GitHub incompletos');
-    if (!total) return none(id, `sin ${unit}`);
+    if (!total) return none(id, `sin ${unit}${extra}`);
     const pct = (good / total) * 100;
-    return { id, value: `${good} de ${total} (${Math.round(pct)} %)`, state: passes(pct) ? 'verde' : 'rojo', detail };
+    return { id, value: `${good} de ${total} (${Math.round(pct)} %)`, state: passes(pct) ? 'verde' : 'rojo', detail: `${detail}${extra}` };
   };
+  const arrived = deploys.filter((d) => !d.reached);
+  const missed = ['no-iniciado', 'servidor-apagado'].map((r) => [deploys.filter((d) => d.reached === r).length, r.replace('-', ' ')]).filter(([n]) => n);
+  const missedText = missed.length ? `; no llegaron al servidor: ${deploys.length - arrived.length} (${missed.map((m) => m.join(' ')).join(', ')})` : '';
   const covered = prs.filter((p) => !p.part && p.scenarios !== null);
   const tokens = median(changes.filter((c) => c.end && c.tokens && !c.partialSince).map((c) => c.tokens.main.output + c.tokens.subagent.output));
   const greens = median(changes.map((c) => c.greenMs).filter((v) => v !== null));
@@ -76,7 +79,7 @@ function metrics({ changes, prs, ci, deploys, escapes, incomplete }) {
     ratio('flaky', finished.filter((r) => r.conclusion === 'success' && r.attempt > 1).length, finished.length, (p) => p < 2, { detail: 'CI que pasa al relanzar', unit: 'corridas de CI' }),
     none('falsos-positivos', 'los bloqueos de los hooks no se registran'),
     none('fan-out', 'no hay ejecución sin fan-out con que comparar'),
-    ratio('deploys', deploys.filter((d) => d.ok).length, deploys.length, (p) => p >= 90, { detail: 'staging; proxy: job correcto, no mide rollback', unit: 'despliegues a staging' }),
+    ratio('deploys', arrived.filter((d) => d.ok).length, arrived.length, (p) => p >= 90, { detail: 'staging; proxy: job correcto, no mide rollback', unit: 'despliegues a staging', extra: missedText }),
   ];
 }
 
@@ -95,7 +98,7 @@ export function buildReport({ usage, waits, escapes, repos, sessionStats, since 
   const all = [...ids].map((id) => changeReport(id, data)).sort((a, b) => String(a.start).localeCompare(String(b.start)));
 
   const total = sum(used.map((u) => u.output));
-  const warnings = repos.flatMap((r) => r.errors.map((e) => `${r.name}: ${e}`));
+  const warnings = repos.flatMap((r) => [...r.errors, ...(r.notes ?? [])].map((e) => `${r.name}: ${e}`));
   const { bad, lines, noOrigin } = sessionStats;
   if (lines && bad === lines) warnings.push('Ninguna línea de sesión se pudo leer: el formato de las sesiones pudo cambiar.');
   else if (bad) warnings.push(`${bad} línea(s) de sesión ilegibles.`);

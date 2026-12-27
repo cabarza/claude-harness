@@ -11,6 +11,7 @@ export function changeOfBranch(branch, key) {
 
 export function collectRepo(gh, slug, { key, role, intent = role === 'specs' }) {
   const errors = [];
+  const notes = []; // no impiden calcular: se muestran como aviso
   const call = (args) => {
     const r = gh(args);
     if (r.status === 0) return r.stdout;
@@ -54,6 +55,15 @@ export function collectRepo(gh, slug, { key, role, intent = role === 'specs' }) 
     });
   }
 
+  /** Por qué un job fallido no llegó al servidor; null si llegó o si no se puede saber. */
+  const missed = (job) => {
+    if (!job.runner_id && !job.steps?.length) return 'no-iniciado';
+    const r = gh(['api', `repos/${slug}/actions/jobs/${job.id}/logs`]);
+    if (r.status === 0) return /InvalidInstanceId/.test(r.stdout) ? 'servidor-apagado' : null;
+    notes.push(`no se pudo leer el log del despliegue ${job.id}; cuenta como falla (${String(r.stderr || r.error?.message || r.status).trim().split('\n')[0]}).`);
+    return null;
+  };
+
   const ci = [];
   const deploys = [];
   // Por la API REST: `gh run list --json` no expone `attempt` en todas las versiones.
@@ -70,12 +80,13 @@ export function collectRepo(gh, slug, { key, role, intent = role === 'specs' }) 
     }
     if (!DEPLOY_WORKFLOW.test(run.workflowName) || run.conclusion === 'skipped' || run.event === 'pull_request') continue;
     const wholeRun = /staging/i.test(run.workflowName);
-    for (const job of json(['run', 'view', String(run.databaseId), '-R', slug, '--json', 'jobs'], {}).jobs ?? []) {
+    for (const job of json(['api', `repos/${slug}/actions/runs/${run.databaseId}/jobs?per_page=100`], {}).jobs ?? []) {
       const staging = /staging/i.test(job.name) || (wholeRun && !/promote/i.test(job.name));
       if (staging && (job.conclusion === 'success' || job.conclusion === 'failure')) {
-        deploys.push({ repo: slug, ok: job.conclusion === 'success', at: run.createdAt });
+        const ok = job.conclusion === 'success';
+        deploys.push({ repo: slug, ok, reached: ok ? null : missed(job), at: run.createdAt });
       }
     }
   }
-  return { prs, ci, deploys, errors };
+  return { prs, ci, deploys, errors, notes };
 }

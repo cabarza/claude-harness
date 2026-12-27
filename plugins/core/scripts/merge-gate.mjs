@@ -228,6 +228,7 @@ export async function evaluate(o, ctx) {
   // Escenarios del PR con test en verde (no aplica al repo de specs)
   if (!inHub) {
     const required = [...new Set(scope.rows.flatMap((r) => r.escenarios))];
+    const noName = repo.name ? '' : ' Falta repo.name en .harness/client.yaml: sin él se exigen los escenarios de todos los repos del plan.';
     const reports = o.reports?.length ? findReports(ctx.cwd, o.reports) : [];
     // Lo que un hijo no puede probar todavía lo exige el PR padre: todo si es solo contrato; con e2e, lo que vive en e2e/.
     const contract = pr.kind === 'child' && onlyContract(ctx.cwd, base);
@@ -236,14 +237,14 @@ export async function evaluate(o, ctx) {
     else if (!required.length) add('escenarios', false, 'El plan de hijos no lista los escenarios de este PR.', 'human');
     // Sin evidencia vigente ya está bloqueado y se corrige solo: no lo conviertas en «requiere una persona».
     else if (!reports.length && unverified) add('escenarios', false, 'Sin casos que comprobar hasta que haya evidencia vigente.');
-    else if (!reports.length && !attested.length && !required.every(deferrable)) add('escenarios', false, 'Sin reportes JUnit: no se pudo comprobar que los escenarios tengan test.', 'human');
+    else if (!reports.length && !attested.length && !required.every(deferrable)) add('escenarios', false, `Sin reportes JUnit: no se pudo comprobar que los escenarios tengan test.${noName}`, 'human');
     else {
       const cases = [...attested, ...reports.flatMap((f) => { try { return parseJUnit(readFileSync(f, 'utf8')); } catch { return []; } })];
       const cov = computeCoverage({ scenarios: required, testcases: cases });
       const deferred = cov.missing.filter(deferrable);
       const bad = [...cov.missing.filter((id) => !deferred.includes(id)), ...cov.failing];
       const later = deferred.length ? ` ${contract ? 'Solo contrato' : 'E2E'}, diferido al PR padre: ${deferred.join(', ')}.` : '';
-      add('escenarios', bad.length === 0, `${bad.length ? `Sin test en verde: ${bad.join(', ')}.` : `${required.length - deferred.length} escenario(s) con test en verde.`}${later}`);
+      add('escenarios', bad.length === 0, `${bad.length ? `Sin test en verde: ${bad.join(', ')}.${noName}` : `${required.length - deferred.length} escenario(s) con test en verde.`}${later}`);
     }
   }
   return { decision: verdict(), items, tier, change: pr.id, kind: pr.kind };

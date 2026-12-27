@@ -1,0 +1,8 @@
+# Convenciones que el proyecto adopta del harness. Sin secretos ni URLs internas. Formato yaml-lite.
+# repo.name dice al merge bot qué filas del plan son de este repo: sin él exige los escenarios de todos.
+project: @@PROJECT@@
+key: @@TICKET_KEY@@
+repo:
+  name: @@REPO@@
+  role: infra
+  stack: tofu

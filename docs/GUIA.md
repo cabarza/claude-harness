@@ -293,6 +293,12 @@ Todo lo de esta sección salió de errores reales del piloto: cada requisito se 
 
 El bot evalúa cuando termina `ci`, `image`, `web` o `infra-plan`. Si un repo tiene otro workflow de PR que termine después, el PR queda en «esperando checks»: lánzalo con el comando del paso 5. Una falla antigua no bloquea si el mismo check pasó después en otra corrida del mismo commit.
 
+**Escenarios de un repo de infra.** El bot lee los resultados del artefacto `junit` de `ci`. La plantilla `tofu` ya lo publica; en un repo anterior, agrega:
+- `.harness/client.yaml` con `repo.name` y `repo.role: infra`. Sin el nombre, el bot exige los escenarios de todos los repos del plan y lo dice en su comentario.
+- En `Taskfile.yml`, `harness tofu-test --tofu "{{.TOFU}}"` en lugar de un `tofu test` por módulo. Nombra cada `run` con su escenario (`SC-<KEY>-<n>-<m>-…`).
+- Si hay pruebas de Node: `node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=reports/junit-node.xml scripts/` (crea antes `reports/`).
+- En `ci.yml`, el checkout del CLI y la subida del artefacto `junit`, como en la plantilla.
+
 Un PR hijo que solo cambia el contrato (`contracts/**`, YAML o JSON) todavía no tiene código que probar: sus escenarios quedan diferidos al PR padre, que los exige con test en verde. Si el PR también toca código, rige la regla normal.
 
 ### Cambiar el harness y propagarlo (orden fijo)

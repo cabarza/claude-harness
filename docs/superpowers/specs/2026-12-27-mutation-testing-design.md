@@ -1,6 +1,6 @@
 # Mutation testing local con evidencia en el PR
 
-Fecha: 2026-12-27. Estado: pendiente de aprobación.
+Fecha: 2026-12-27. Estado: aprobado el 2026-12-27.
 
 ## Intención
 
@@ -62,7 +62,8 @@ alcanza, no se escribe evidencia y el comando lo dice; `--max-minutes <n>` lo am
    declaraciones de tipos, `*.module.ts` ni `main.ts`.
 3. Si no hay ninguna, lo informa y termina: ese PR no necesita evidencia.
 4. Ejecuta `task mutation` del repo, con las líneas y la ruta del reporte en variables de entorno.
-5. Lee el reporte JSON estándar de mutation testing, comprueba que cubra todos los archivos pedidos y calcula el puntaje.
+5. Lee el reporte JSON estándar de mutation testing y calcula el puntaje. Los archivos pedidos que no aparecen (por
+   ejemplo, los que solo declaran tipos) se listan como «sin mutantes» en el PR.
 6. Vuelve a comprobar que el árbol esté limpio y escribe `.harness/evidence/mutation-<id>.json`.
 
 La evidencia se escribe aunque el puntaje sea bajo: quien decide es el gate. No se escribe si la corrida falla.
@@ -76,13 +77,14 @@ detectados, con archivo, línea y tipo.
 aparte. Los mutantes que no compilan no cuentan.
 
 - No se mutan los textos (`StringLiteral`): casi todos los sobrevivientes eran mensajes y agregan tiempo.
+- Excluir en la configuración cualquier otro tipo de mutante no sirve para subir el puntaje: cuenta como no detectado.
 - `// Stryker disable` sirve para mutantes que no cambian el comportamiento, y exige un motivo escrito. Sin motivo, el
   mutante cuenta como no detectado. Los que tienen motivo aparecen en el reporte del PR.
 - Con menos de 10 mutantes el puntaje solo se informa: uno solo lo movería más de 10 puntos.
 
 ### Evidencia
 
-Huella del código (`codeHash`), fecha, segundos, totales por estado y la lista de no detectados y de excluidos con
+Huella del código (`codeHash`), líneas evaluadas (el gate las recalcula y compara), fecha, segundos, totales por estado y la lista de no detectados y de excluidos con
 motivo. No guarda código fuente. `file-guard` impide editarla a mano.
 
 ### Merge gate

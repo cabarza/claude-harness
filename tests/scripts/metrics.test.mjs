@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, chmodSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildReport, renderText } from '../../plugins/core/lib/metrics/report.mjs';
+import { baseline, buildReport, renderText } from '../../plugins/core/lib/metrics/report.mjs';
 import { projectSlug } from '../../plugins/core/lib/metrics/sessions.mjs';
 import { run } from '../../plugins/core/scripts/metrics.mjs';
 import { tmpRepo } from '../helpers/tmp-repo.mjs';
@@ -47,7 +47,7 @@ test('las ocho métricas, en orden', () => {
   const r = buildReport(fixture());
   assert.deepEqual(r.metrics.map((m) => [m.id, m.state]), [
     ['escapes', 'verde'], ['spec-coverage', 'verde'], ['tokens-pr', 'sin-datos'], ['pr-verde', 'sin-datos'],
-    ['flaky', 'verde'], ['falsos-positivos', 'sin-datos'], ['fan-out', 'sin-datos'], ['deploys', 'verde']]);
+    ['flaky', 'verde'], ['falsos-positivos', 'sin-datos'], ['fan-out', 'informativo'], ['deploys', 'verde']]);
   assert.equal(r.unattributedPct, 25);
 });
 test('GitHub incompleto no da verde ni duración exacta', () => {
@@ -182,4 +182,138 @@ test('los avisos de lectura no marcan el repo como incompleto', () => {
   const r = buildReport({ ...fixture(), repos: [specs, { ...api, notes: ['log ilegible'] }] });
   assert.match(r.warnings.join('\n'), /api: log ilegible/);
   assert.equal(metric(r, 'deploys').state, 'verde');
+});
+
+const day = (n, h = 0) => `2026-02-${String(n).padStart(2, '0')}T${String(h).padStart(2, '0')}:00:00Z`;
+/** Un cambio cerrado por día desde `from`, con esos tokens de salida. */
+function closed(outputs, from = 1) {
+  const items = outputs.map((output, i) => ({ id: `PROJ-${100 + from + i}`, d: from + i, output }));
+  return {
+    usage: items.map((x) => usage(`u${x.id}`, x.output, { change: x.id, ts: day(x.d, 1) })),
+    prs: items.map((x) => pr({ number: 100 + x.d, change: x.id, branch: `feature/${x.id}-x`, createdAt: day(x.d, 2), mergedAt: day(x.d, 3), scenarios: true })),
+  };
+}
+const PHASE = { name: '2', since: '2026-02-10', baseline: { tokens: 100, greenMs: 600_000 } };
+const inPhase = (outputs, extra = {}) => {
+  const { usage: u, prs } = closed(outputs, 10);
+  return buildReport({ usage: u, waits: [], escapes: [], sessionStats: { bad: 0, lines: 1, noOrigin: 0 }, repos: [{ ...api, prs, ci: [], deploys: [] }], phase: PHASE, ...extra });
+};
+
+test('tokens: hasta 20 % sobre la línea base es verde', () => {
+  assert.equal(metric(inPhase([10, 50, 120, 300, 400]), 'tokens-pr').state, 'verde');
+  assert.equal(metric(inPhase([10, 50, 121, 300, 400]), 'tokens-pr').state, 'rojo');
+});
+test('tokens: con menos de 5 cambios, sin línea base o con GitHub incompleto no hay veredicto', () => {
+  assert.equal(metric(inPhase([1, 1, 1, 1]), 'tokens-pr').state, 'sin-datos');
+  const five = [1, 1, 1, 1, 1];
+  assert.equal(metric(inPhase(five, { phase: { ...PHASE, baseline: { tokens: null, greenMs: null } } }), 'tokens-pr').state, 'sin-datos');
+  const r = inPhase(five);
+  assert.equal(metric(r, 'tokens-pr').state, 'verde');
+  const { usage: u, prs } = closed(five, 10);
+  const broken = buildReport({ usage: u, waits: [], escapes: [], sessionStats: { bad: 0, lines: 1, noOrigin: 0 }, repos: [{ ...api, prs, errors: ['boom'] }], phase: PHASE });
+  assert.equal(metric(broken, 'tokens-pr').state, 'sin-datos');
+});
+test('PR verde: decide el p95 de E2E de la fase', () => {
+  const e2e = (...s) => s.map((seconds, i) => ({ at: day(11, i), seconds }));
+  const state = (runs) => metric(inPhase([1], { e2e: runs }), 'pr-verde').state;
+  assert.equal(state(e2e(1, 1, 1, 1, 899)), 'verde');
+  assert.equal(state(e2e(1, 1, 1, 1, 900)), 'rojo');
+  assert.equal(state(e2e(...Array(19).fill(1), 5000)), 'verde', 'p95 por rango más cercano: 19 de 20');
+  assert.equal(state(e2e(1, 1, 1, 1)), 'sin-datos');
+  assert.equal(state([...e2e(1, 1, 1, 1), { at: day(1), seconds: 1 }]), 'sin-datos', 'las anteriores a la fase no cuentan');
+  assert.match(metric(inPhase([1], { e2e: e2e(1, 1, 1, 1, 1) }), 'pr-verde').detail, /línea base.*10 m/);
+});
+const block = (n, extra = {}) => ({ id: `t${n}`, session: 's', ts: day(11), tool: 'Read', rule: 'Ruta fuera', change: null, verdict: 'correcto', ...extra });
+test('falsos positivos: solo con todos los bloqueos de la fase revisados', () => {
+  const many = (wrong, total) => Array.from({ length: total }, (_, i) => block(i, i < wrong ? { verdict: 'falso' } : {}));
+  const m = (blocks) => metric(inPhase([1], { blocks }), 'falsos-positivos');
+  assert.equal(m([]).state, 'sin-datos');
+  assert.equal(m(many(1, 20)).state, 'verde');
+  assert.equal(m(many(2, 20)).state, 'rojo');
+  assert.deepEqual([m([block(1), block(2, { verdict: undefined })]).state, m([block(1), block(2, { verdict: undefined })]).detail], ['sin-datos', '1 por revisar: harness metrics blocks']);
+  assert.equal(m([block(1), block(2, { verdict: undefined, ts: day(1) }), block(3, { verdict: undefined, ts: null })]).state, 'verde', 'los anteriores a la fase o sin fecha son solo históricos');
+});
+test('una falla anterior a la fase queda solo en el histórico', () => {
+  const r = inPhase([1], { repos: [{ ...api, prs: [...closed([1], 10).prs, pr({ createdAt: day(1), mergedAt: day(1, 1), scenarios: false })], ci: [], deploys: [{ repo: 'o/api', ok: false, reached: null, at: day(1) }, { repo: 'o/api', ok: true, reached: null, at: day(12) }] }] });
+  const past = (id) => r.history.find((m) => m.id === id).value;
+  assert.deepEqual([metric(r, 'spec-coverage').value, past('spec-coverage')], ['1 de 1 (100 %)', '1 de 2 (50 %)']);
+  assert.deepEqual([metric(r, 'deploys').value, past('deploys')], ['1 de 1 (100 %)', '1 de 2 (50 %)']);
+  const text = renderText(r);
+  assert.match(text, /fase «2», desde 2026-02-10/);
+  assert.match(text, /spec-coverage +1 de 1 \(100 %\) · histórico: 1 de 2 \(50 %\)/);
+  assert.match(text, /Falta en verde para cerrar la fase: .*tokens-pr/);
+  assert.doesNotMatch(text, /Falta en verde.*fan-out/);
+});
+test('--since manda sobre la fase; sin fase ni --since no hay histórico aparte', () => {
+  const r = inPhase([1, 1], { since: '2026-02-11' });
+  assert.equal(metric(r, 'spec-coverage').value, '1 de 1 (100 %)');
+  assert.equal(r.changes.length, 1);
+  assert.equal(buildReport(fixture()).history, null);
+  assert.doesNotMatch(renderText(buildReport(fixture())), /histórico|Falta en verde/);
+});
+test('fan-out informativo: tokens y duración de los cambios con subagentes', () => {
+  const m = metric(buildReport(fixture()), 'fan-out');
+  assert.match(m.value, /150 de salida.*3 h 0 m.*1 cambio/);
+});
+test('línea base: medianas de lo cerrado antes de la fecha', () => {
+  const c = (end, output, greenMs) => ({ end, greenMs, partialSince: null, tokens: { main: { output }, subagent: { output: 0 } } });
+  const changes = [c(day(1), 10, 5), c(day(2), 30, null), c(day(10), 999, 999), c(null, 999, 999), { ...c(day(3), 999, 7), partialSince: 'x' }];
+  assert.deepEqual(baseline(changes, '2026-02-10'), { tokens: 20, greenMs: 6 });
+  assert.deepEqual(baseline([], '2026-02-10'), { tokens: null, greenMs: null });
+});
+
+test('phase start: valida, no guarda con GitHub incompleto y no se pisa', async () => {
+  const s = setup();
+  const file = join(s.base, 'harness', 'metrics', 'proj', 'phase.json');
+  const start = async (...extra) => {
+    const f = s.c();
+    return { code: await run(['phase', 'start', s.repo.dir, '--key', 'PROJ', ...extra], f.ctx), out: f.stdout, err: f.stderr };
+  };
+  try {
+    s.put(s.repo.dir, 'a', 'PROJ-1');
+    assert.equal((await start('--since', '2026-01-01')).code, 2);
+    assert.equal((await start('--name', '2')).code, 2);
+    assert.equal((await start('--name', '2', '--since', '2999-01-01')).code, 2);
+    writeFileSync(join(s.base, 'gh'), '#!/bin/sh\necho boom >&2; exit 1\n');
+    assert.equal((await start('--name', '2', '--since', '2026-01-01')).code, 1);
+    assert.equal(existsSync(file), false);
+    writeFileSync(join(s.base, 'gh'), '#!/bin/sh\n[ "$1" = api ] || echo "[]"\n');
+    const ok = await start('--name', '2', '--since', '2026-01-01');
+    assert.equal(ok.code, 0, ok.err);
+    const before = readFileSync(file, 'utf8');
+    assert.equal((await start('--name', '3', '--since', '2026-01-02')).code, 2);
+    assert.equal(readFileSync(file, 'utf8'), before);
+  } finally { s.cleanup(); }
+});
+test('blocks lista los pendientes con su detalle, sin GitHub, y mark los resuelve', async () => {
+  const s = setup();
+  try {
+    const dir = join(s.base, 'projects', projectSlug(s.repo.dir));
+    mkdirSync(dir, { recursive: true });
+    const row = (id, ts) => [
+      { type: 'assistant', timestamp: ts, message: { id: `m${id}`, model: 'x', usage: {}, content: [{ type: 'tool_use', id, name: 'Read', input: { file_path: `/privado/${id}.txt` } }] } },
+      { type: 'user', uuid: id, timestamp: ts, message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: true, content: `PreToolUse:Read hook error: [harness] Ruta fuera del engagement activo (/w): /privado/${id}.txt` }] } }];
+    writeFileSync(join(dir, 's.jsonl'), [...row('t1', day(1)), ...row('t2', day(12))].map((x) => JSON.stringify(x)).join('\n'));
+    writeFileSync(join(s.base, 'gh'), '#!/bin/sh\ntouch "$(dirname "$0")/llamado"; exit 1\n');
+    const cli = async (...a) => { const f = s.c(); return { code: await run(['blocks', ...a, '--key', 'PROJ'], f.ctx), out: f.stdout, err: f.stderr }; };
+    const all = await cli(s.repo.dir);
+    assert.equal(all.code, 0, all.err);
+    assert.match(all.out, /t1[\s\S]*\/privado\/t1\.txt[\s\S]*t2/);
+    const ledger = join(s.base, 'harness', 'metrics', 'proj');
+    assert.doesNotMatch(readFileSync(join(ledger, 'blocks.jsonl'), 'utf8'), /privado/);
+    writeFileSync(join(ledger, 'phase.json'), JSON.stringify(PHASE));
+    const phase = await cli(s.repo.dir);
+    assert.doesNotMatch(phase.out, /t1/);
+    assert.match(phase.out, /t2/);
+    assert.match((await cli(s.repo.dir, '--all')).out, /t1/);
+    assert.equal((await cli('mark', 't1')).code, 2);
+    assert.equal((await cli('mark', 't1', '--false', '--ok')).code, 2);
+    assert.equal((await cli('mark', '--false')).code, 2);
+    assert.equal((await cli('mark', 't1', 't2', '--false')).code, 0);
+    rmSync(join(dir, 's.jsonl'));
+    assert.match((await cli(s.repo.dir, '--all')).out, /Sin bloqueos por revisar/);
+    writeFileSync(join(ledger, 'blocks.jsonl'), `${JSON.stringify(block(7, { verdict: undefined }))}\n`);
+    assert.match((await cli(s.repo.dir)).out, /detalle no disponible/);
+    assert.equal(existsSync(join(s.base, 'llamado')), false);
+  } finally { s.cleanup(); }
 });

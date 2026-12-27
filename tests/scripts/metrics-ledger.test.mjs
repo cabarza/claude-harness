@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, statSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ledgerDir, mergeLedger, addEscape, readEscapes, markBlocks } from '../../plugins/core/lib/metrics/ledger.mjs';
+import { ledgerDir, mergeLedger, addEscape, readEscapes, markBlocks, savePhase, readPhase } from '../../plugins/core/lib/metrics/ledger.mjs';
 
 let base, dir;
 beforeEach(() => { base = mkdtempSync(join(tmpdir(), 'ledger-')); dir = ledgerDir({ CLAUDE_CONFIG_DIR: base }, 'acme'); });
@@ -51,4 +51,15 @@ test('marcar un id desconocido no marca ninguno', () => {
   mergeLedger(dir, { usage: [], waits: [], blocks: [b('t1')] });
   assert.throws(() => markBlocks(dir, ['t1', 'nada'], 'falso'), /nada/);
   assert.equal(mergeLedger(dir, { usage: [], waits: [], blocks: [] }).blocks[0].verdict, undefined);
+});
+
+test('la fase se guarda una vez; reemplazarla exige --force', () => {
+  assert.equal(readPhase(dir), null);
+  const phase = { name: '2', since: '2026-01-01', baseline: { tokens: 100, greenMs: null } };
+  savePhase(dir, phase, {});
+  assert.throws(() => savePhase(dir, { ...phase, name: '3' }, {}), /--force/);
+  assert.deepEqual(readPhase(dir), phase);
+  savePhase(dir, { ...phase, name: '3' }, { force: true });
+  assert.equal(readPhase(dir).name, '3');
+  assert.equal(statSync(join(dir, 'phase.json')).mode & 0o777, 0o600);
 });

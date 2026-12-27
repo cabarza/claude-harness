@@ -71,3 +71,22 @@ export function addEscape(dir, { kind, note, change = null }) {
 }
 
 export const readEscapes = (dir) => readRows(join(dir, 'escapes.jsonl'));
+
+const phaseFile = (dir) => join(dir, 'phase.json');
+
+export function readPhase(dir) {
+  try { return JSON.parse(readFileSync(phaseFile(dir), 'utf8')); } catch (err) {
+    if (err.code === 'ENOENT') return null;
+    throw new UsageError(`No se puede leer ${phaseFile(dir)}: ${err.message}`);
+  }
+}
+
+/** Inicio y línea base de la fase. Reemplazarla cambia con qué se compara: exige `force`. */
+export function savePhase(dir, phase, { force = false } = {}) {
+  ensure(dir);
+  const prev = force ? null : readPhase(dir);
+  if (prev) throw new UsageError(`Ya hay una fase iniciada (${prev.name}, desde ${prev.since}); usa --force para reemplazarla.`);
+  const tmp = `${phaseFile(dir)}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(phase, null, 1)}\n`, { mode: 0o600 });
+  renameSync(tmp, phaseFile(dir));
+}

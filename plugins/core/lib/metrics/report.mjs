@@ -1,4 +1,7 @@
 // Cálculo y texto del reporte de `harness metrics`. Lo que no se puede calcular es null o `sin-datos`.
+const MIN_SAMPLES = 5; // con menos, una mediana o un p95 no dicen nada
+const TOKENS_MARGIN = 1.2;
+const E2E_LIMIT_S = 15 * 60;
 export const ABSENCE_MS = 4 * 60 * 60 * 1000;
 
 const ms = (from, to) => (from && to ? Date.parse(to) - Date.parse(from) : null);
@@ -56,31 +59,80 @@ function changeReport(id, { usage, waits, prs, incomplete, coverage }) {
   };
 }
 
-function metrics({ changes, prs, ci, deploys, escapes, incomplete }) {
+const outputOf = (c) => c.tokens.main.output + c.tokens.subagent.output;
+const tokensOf = (changes) => changes.filter((c) => c.end && c.tokens && !c.partialSince).map(outputOf);
+const greensOf = (changes) => changes.filter((c) => c.end && c.greenMs !== null).map((c) => c.greenMs);
+
+/** Con qué se compara una fase: las medianas de lo cerrado antes de su inicio (null con muy pocos datos). */
+export function baseline(changes, since) {
+  const before = changes.filter((c) => c.end && Date.parse(c.end) < Date.parse(since));
+  const of = (values) => (values.length < MIN_SAMPLES ? null : median(values));
+  const tokens = tokensOf(before);
+  return { tokens: of(tokens), greenMs: of(greensOf(before)), count: tokens.length };
+}
+
+/** p95 por rango más cercano. */
+const p95 = (values) => [...values].sort((a, b) => a - b)[Math.ceil(values.length * 0.95) - 1];
+
+function metrics({ changes, prs, ci, deploys, escapes, blocks, e2e, e2eIncomplete, incomplete, base }) {
   const none = (id, detail, value = '—') => ({ id, value, state: 'sin-datos', detail });
-  const ratio = (id, good, total, passes, { detail, unit }) => {
+  const verdict = (ok) => (ok ? 'verde' : 'rojo');
+  const ratio = (id, good, total, passes, { detail, unit, extra = '' }) => {
     if (incomplete) return none(id, 'datos de GitHub incompletos');
-    if (!total) return none(id, `sin ${unit}`);
+    if (!total) return none(id, `sin ${unit}${extra}`);
     const pct = (good / total) * 100;
-    return { id, value: `${good} de ${total} (${Math.round(pct)} %)`, state: passes(pct) ? 'verde' : 'rojo', detail };
+    return { id, value: `${good} de ${total} (${Math.round(pct)} %)`, state: verdict(passes(pct)), detail: `${detail}${extra}` };
   };
+
+  const tokensMetric = () => {
+    const values = tokensOf(changes);
+    const value = values.length ? `${num(median(values))} de salida (mediana por cambio cerrado)` : '—';
+    if (incomplete) return none('tokens-pr', 'datos de GitHub incompletos', value);
+    if (typeof base?.tokens !== 'number') return none('tokens-pr', 'sin línea base', value);
+    if (values.length < MIN_SAMPLES) return none('tokens-pr', `${values.length} de ${MIN_SAMPLES} cambios cerrados necesarios`, value);
+    return { id: 'tokens-pr', value, state: verdict(median(values) <= base.tokens * TOKENS_MARGIN), detail: `límite: línea base de ${num(base.tokens)} + 20 %` };
+  };
+  const greenMetric = () => {
+    const green = median(greensOf(changes));
+    const value = green === null ? '—' : `${time(green)} (mediana)`;
+    const from = typeof base?.greenMs === 'number' ? `; línea base del PR verde: ${time(base.greenMs)}` : '';
+    if (incomplete || e2eIncomplete) return none('pr-verde', `datos ${incomplete ? 'de GitHub' : 'de E2E'} incompletos${from}`, value);
+    if (e2e.length < MIN_SAMPLES) return none('pr-verde', `E2E: ${e2e.length} de ${MIN_SAMPLES} corridas necesarias para el p95${from}`, value);
+    const limit = p95(e2e.map((r) => r.seconds));
+    return { id: 'pr-verde', value, state: verdict(limit < E2E_LIMIT_S), detail: `E2E p95 ${time(limit * 1000)} (límite 15 m) en ${e2e.length} corridas${from}` };
+  };
+  const blocksMetric = () => {
+    if (!blocks.length) return none('falsos-positivos', 'sin bloqueos');
+    const wrong = blocks.filter((b) => b.verdict === 'falso').length;
+    const pending = blocks.filter((b) => !b.verdict).length;
+    const pct = (wrong / blocks.length) * 100;
+    if (pending) return none('falsos-positivos', `${pending} por revisar: harness metrics blocks`, `${blocks.length} bloqueos`);
+    return { id: 'falsos-positivos', value: `${wrong} de ${blocks.length} (${Math.round(pct)} %)`, state: verdict(pct < 10), detail: 'bloqueos que una persona marcó como equivocados' };
+  };
+  const fanOutMetric = () => {
+    const used = changes.filter((c) => c.end && c.tokens && !c.partialSince && c.tokens.subagent.output > 0);
+    const value = used.length ? `${num(median(used.map(outputOf)))} de salida y ${time(median(used.map((c) => c.durationMs)))} (medianas de ${used.length} cambio(s) con subagentes)` : '—';
+    return { id: 'fan-out', value, state: 'informativo', detail: 'no bloquea la fase: falta una prueba comparativa' };
+  };
+
+  const arrived = deploys.filter((d) => !d.reached);
+  const missed = ['no-iniciado', 'servidor-apagado'].map((r) => [deploys.filter((d) => d.reached === r).length, r.replace('-', ' ')]).filter(([n]) => n);
+  const missedText = missed.length ? `; no llegaron al servidor: ${deploys.length - arrived.length} (${missed.map((m) => m.join(' ')).join(', ')})` : '';
   const covered = prs.filter((p) => !p.part && p.scenarios !== null);
-  const tokens = median(changes.filter((c) => c.end && c.tokens && !c.partialSince).map((c) => c.tokens.main.output + c.tokens.subagent.output));
-  const greens = median(changes.map((c) => c.greenMs).filter((v) => v !== null));
   const finished = ci.filter((r) => r.conclusion === 'success' || r.conclusion === 'failure');
   return [
     { id: 'escapes', value: `${escapes.length} registrados`, state: escapes.length ? 'rojo' : 'verde', detail: 'registro manual' },
     ratio('spec-coverage', covered.filter((p) => p.scenarios).length, covered.length, (p) => p === 100, { detail: 'PRs padre con escenarios en verde', unit: 'PRs padre evaluados por el bot' }),
-    none('tokens-pr', 'sin línea base', tokens === null ? '—' : `${num(tokens)} de salida (mediana por cambio cerrado)`),
-    none('pr-verde', 'sin línea base ni p95 de E2E', greens === null ? '—' : `${time(greens)} (mediana)`),
+    tokensMetric(),
+    greenMetric(),
     ratio('flaky', finished.filter((r) => r.conclusion === 'success' && r.attempt > 1).length, finished.length, (p) => p < 2, { detail: 'CI que pasa al relanzar', unit: 'corridas de CI' }),
-    none('falsos-positivos', 'los bloqueos de los hooks no se registran'),
-    none('fan-out', 'no hay ejecución sin fan-out con que comparar'),
-    ratio('deploys', deploys.filter((d) => d.ok).length, deploys.length, (p) => p >= 90, { detail: 'staging; proxy: job correcto, no mide rollback', unit: 'despliegues a staging' }),
+    blocksMetric(),
+    fanOutMetric(),
+    ratio('deploys', arrived.filter((d) => d.ok).length, arrived.length, (p) => p >= 90, { detail: 'staging; proxy: job correcto, no mide rollback', unit: 'despliegues a staging', extra: missedText }),
   ];
 }
 
-export function buildReport({ usage, waits, escapes, repos, sessionStats, since = null, change = null }) {
+export function buildReport({ usage, waits, escapes, repos, sessionStats, blocks = [], e2e = { runs: [], errors: [], untimed: 0 }, phase = null, since = null, change = null }) {
   const after = (ts) => !since || Date.parse(ts) >= Date.parse(since);
   const prs = repos.flatMap((r) => r.prs);
   const ci = repos.flatMap((r) => r.ci);
@@ -92,10 +144,25 @@ export function buildReport({ usage, waits, escapes, repos, sessionStats, since 
 
   const active = prs.filter((p) => after(p.createdAt) || (p.mergedAt && after(p.mergedAt)));
   const ids = new Set([...used, ...active].map((x) => x.change).filter(Boolean));
-  const all = [...ids].map((id) => changeReport(id, data)).sort((a, b) => String(a.start).localeCompare(String(b.start)));
+  const every = [...new Set([...usage, ...prs].map((x) => x.change).filter(Boolean))]
+    .map((id) => changeReport(id, data)).sort((a, b) => String(a.start).localeCompare(String(b.start)));
+  const all = every.filter((c) => ids.has(c.id));
+
+  // Las métricas se calculan para el período (--since o la fase) y, aparte, para todo el historial.
+  const from = since ?? phase?.since ?? null;
+  const metricsFrom = (start) => {
+    const inside = (ts) => !start || Boolean(ts && Date.parse(ts) >= Date.parse(start));
+    return metrics({
+      changes: every.filter((c) => inside(c.end)), prs: prs.filter((p) => inside(p.mergedAt ?? p.createdAt)), ci: ci.filter((r) => inside(r.updatedAt)),
+      deploys: repos.flatMap((r) => r.deploys).filter((d) => inside(d.at)), escapes: escapes.filter((e) => inside(e.ts)),
+      blocks: blocks.filter((b) => inside(b.ts)), e2eIncomplete: e2e.errors.length > 0, e2e: e2e.runs.filter((r) => inside(r.at)), incomplete, base: phase?.baseline,
+    });
+  };
 
   const total = sum(used.map((u) => u.output));
-  const warnings = repos.flatMap((r) => r.errors.map((e) => `${r.name}: ${e}`));
+  const warnings = repos.flatMap((r) => [...r.errors, ...(r.notes ?? [])].map((e) => `${r.name}: ${e}`));
+  warnings.push(...e2e.errors);
+  if (e2e.untimed) warnings.push(`${e2e.untimed} evidencia(s) E2E antiguas sin duración: no entran en el p95.`);
   const { bad, lines, noOrigin } = sessionStats;
   if (lines && bad === lines) warnings.push('Ninguna línea de sesión se pudo leer: el formato de las sesiones pudo cambiar.');
   else if (bad) warnings.push(`${bad} línea(s) de sesión ilegibles.`);
@@ -105,10 +172,10 @@ export function buildReport({ usage, waits, escapes, repos, sessionStats, since 
   return {
     changes: change ? all.filter((c) => c.id === change) : all,
     unattributedPct: total ? Math.round((sum(used.filter((u) => !u.change).map((u) => u.output)) / total) * 100) : null,
-    metrics: metrics({
-      changes: all, prs: prs.filter((p) => after(p.createdAt)), ci: ci.filter((r) => after(r.updatedAt)),
-      deploys: repos.flatMap((r) => r.deploys).filter((d) => after(d.at)), escapes: escapes.filter((e) => after(e.ts)), incomplete,
-    }),
+    period: from && { name: since ? null : phase.name, since: from },
+    metrics: metricsFrom(from),
+    history: from ? metricsFrom(null) : null,
+    closed: every,
     warnings,
   };
 }
@@ -147,8 +214,17 @@ export function renderText(report) {
   const loose = report.changes.filter((c) => !c.hasPr && c.tokens)
     .map((c) => `${c.id} (salida ${num(c.tokens.main.output + c.tokens.subagent.output)})`);
   if (loose.length) out.push(`Solo en sesiones, sin PR: ${loose.join(', ')}`, '');
-  out.push(`Sin atribuir: ${report.unattributedPct === null ? 'sin datos' : `${report.unattributedPct} % de los tokens de salida`}`, '', 'Métricas (§23)');
-  for (const m of report.metrics) out.push(`  ${m.state.padEnd(10)}${m.id.padEnd(18)}${m.value} — ${m.detail}`);
+  out.push(`Sin atribuir: ${report.unattributedPct === null ? 'sin datos' : `${report.unattributedPct} % de los tokens de salida`}`, '');
+  const { period } = report;
+  out.push(`Métricas (§23)${period ? `: ${period.name ? `fase «${period.name}», ` : ''}desde ${period.since}` : ''}`);
+  for (const m of report.metrics) {
+    const past = report.history?.find((h) => h.id === m.id).value;
+    out.push(`  ${m.state.padEnd(13)}${m.id.padEnd(18)}${m.value}${past ? ` · histórico: ${past}` : ''} — ${m.detail}`);
+  }
+  if (period?.name) {
+    const left = report.metrics.filter((m) => !['verde', 'informativo'].includes(m.state)).map((m) => m.id);
+    out.push('', left.length ? `Falta en verde para cerrar la fase: ${left.join(', ')}.` : 'Todas las métricas que cierran la fase están en verde.');
+  }
   out.push('', 'Avisos', ...report.warnings.map((w) => `  - ${w}`));
   return `${out.join('\n')}\n`;
 }

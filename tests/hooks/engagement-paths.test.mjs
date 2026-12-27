@@ -1,6 +1,9 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { decide } from '../../plugins/core/lib/pre-tool-use.mjs';
 import { pathAllowed, projectSlug } from '../../plugins/core/lib/engagement.mjs';
 
 // Aislamiento por engagement (§10). Con CLAUDE_CONFIG_DIR propio del cliente todo ese dir ya está permitido;
@@ -28,5 +31,37 @@ describe('pathAllowed: memoria de Claude Code', () => {
 
   test('con CLAUDE_CONFIG_DIR la memoria vive bajo ese dir', () => {
     assert.ok(pathAllowed(join('/cfg', 'projects', projectSlug(root), 'memory', 'MEMORY.md'), profile, { CLAUDE_CONFIG_DIR: '/cfg' }, root));
+  });
+});
+
+describe('pathAllowed: resultados que Claude Code guarda de la propia sesión', () => {
+  const project = (dir, ...rest) => join(process.env.HOME, '.claude', 'projects', projectSlug(dir), ...rest);
+  const read = { read: true };
+  const result = project(root, 'sesion-1', 'tool-results', 'x.txt');
+
+  test('se leen los del proyecto activo', () => {
+    assert.ok(pathAllowed(result, profile, env, root, read));
+    assert.ok(pathAllowed(project('/work/acme/repo', 's', 'tool-results'), profile, env, '/work/acme/repo', read));
+  });
+  test('no se escriben, y lo demás sigue bloqueado', () => {
+    assert.ok(!pathAllowed(result, profile, env, root));
+    for (const p of [
+      project('/work/otro', 's', 'tool-results', 'x.txt'), project(root, 's.jsonl'), project(root, 's', 'subagents', 'a.jsonl'),
+      project(root, 'tool-results', 'x.txt'), `${project(root, 's', 'tool-results')}/../../otra.jsonl`,
+      `${project(root, 's', 'tool-results')}/../../../${projectSlug('/work/otro')}/s/tool-results/x.txt`,
+    ]) assert.ok(!pathAllowed(p, profile, env, root, read), p);
+  });
+  test('el hook distingue leer de escribir', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'perfil-'));
+    try {
+      const file = join(dir, 'profile.yaml');
+      writeFileSync(file, `client: acme\nroot: ${root}\n`);
+      const ask = (tool, input) => decide({ tool_name: tool, tool_input: input, cwd: root }, { HARNESS_PROFILE: file }).decision;
+      assert.notEqual(ask('Read', { file_path: result }), 'deny');
+      assert.notEqual(ask('Grep', { path: result, pattern: 'x' }), 'deny');
+      assert.notEqual(ask('Glob', { path: project(root, 's', 'tool-results'), pattern: '*' }), 'deny');
+      assert.equal(ask('Write', { file_path: result, content: 'x' }), 'deny');
+      assert.equal(ask('Edit', { file_path: result, old_string: 'a', new_string: 'b' }), 'deny');
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });

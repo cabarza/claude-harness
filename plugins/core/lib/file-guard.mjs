@@ -9,7 +9,7 @@ import {
 import { combine } from './bash-guard.mjs';
 
 const WRITE_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit']);
-const READ_TOOLS = new Set(['Read', 'Grep', 'Glob', 'NotebookRead']);
+export const READ_TOOLS = new Set(['Read', 'Grep', 'Glob', 'NotebookRead']);
 
 export function targetPath(toolName, toolInput = {}) {
   if (toolName === 'NotebookEdit' || toolName === 'NotebookRead') return toolInput.notebook_path;

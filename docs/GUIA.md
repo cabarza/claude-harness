@@ -293,6 +293,12 @@ Todo lo de esta sección salió de errores reales del piloto: cada requisito se 
 
 El bot evalúa cuando termina `ci`, `image`, `web` o `infra-plan`. Si un repo tiene otro workflow de PR que termine después, el PR queda en «esperando checks»: lánzalo con el comando del paso 5. Una falla antigua no bloquea si el mismo check pasó después en otra corrida del mismo commit.
 
+**Escenarios de un repo de infra.** El bot lee los resultados del artefacto `junit` de `ci`. La plantilla `tofu` ya lo publica; en un repo anterior, agrega:
+- `.harness/client.yaml` con `repo.name` y `repo.role: infra`. Sin el nombre, el bot exige los escenarios de todos los repos del plan y lo dice en su comentario.
+- En `Taskfile.yml`, `harness tofu-test --tofu "{{.TOFU}}"` en lugar de un `tofu test` por módulo. Nombra cada `run` con su escenario (`SC-<KEY>-<n>-<m>-…`).
+- Si hay pruebas de Node: `node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=reports/junit-node.xml "scripts/**/*.test.mjs"` (crea antes `reports/`).
+- En `ci.yml`, el checkout del CLI y la subida del artefacto `junit`, como en la plantilla.
+
 Un PR hijo que solo cambia el contrato (`contracts/**`, YAML o JSON) todavía no tiene código que probar: sus escenarios quedan diferidos al PR padre, que los exige con test en verde. Si el PR también toca código, rige la regla normal.
 
 ### Cambiar el harness y propagarlo (orden fijo)
@@ -418,9 +424,16 @@ Riesgo aceptado: la evidencia la produce la misma máquina donde trabaja el agen
 harness metrics <repos…> --key <KEY> --sessions <raíz>   # o sin argumentos, con un perfil activo
 harness metrics --change <KEY>-<n> --json     # un cambio, para procesar
 harness metrics escape add --kind defecto --change <KEY>-<n> --note "qué escapó"
+harness metrics phase start --name 2 --since AAAA-MM-DD   # una vez por fase: fija la línea base
+harness metrics blocks                        # bloqueos de los hooks por revisar
+harness metrics blocks mark <id>… --false     # no debió bloquear (--ok si estuvo bien)
 ```
 
 Solo lee GitHub y las sesiones locales de Claude Code. Tarda algunos minutos: consulta cada PR de cada cambio.
+
+**Fase y línea base.** Con una fase iniciada, el estado de cada métrica sale de lo ocurrido desde su inicio y al lado se muestra el histórico. La línea base son las medianas de lo cerrado antes y queda en el registro local, no en el repo. `--since` mide otro período sin cambiar la fase. Con menos de 5 datos, tokens y E2E salen «sin-datos». El registro es por cliente: usa siempre el mismo perfil, o siempre `--key`.
+
+**Bloqueos.** Se leen de las sesiones; el registro guarda la regla, no el comando ni la ruta. El veredicto lo pone una persona. Mientras quede uno de la fase sin revisar, *falsos-positivos* sale «sin-datos». Solo cuentan los permisos denegados: las verificaciones fallidas de un subagente no son bloqueos.
 
 **Qué significa cada tiempo**
 - *Duración total*: de la primera actividad (sesión o PR) al último PR padre mergeado. Una mención temprana del ticket (al revisar el backlog, por ejemplo) la alarga.
@@ -436,9 +449,10 @@ Solo lee GitHub y las sesiones locales de Claude Code. Tarda algunos minutos: co
 - Con sesiones antiguas sin marca de mensaje humano, la espera del cambio sale «sin datos».
 - La atribución a un cambio se deduce de las menciones a `<KEY>-<n>`; revisa el porcentaje «sin atribuir».
 - *spec-coverage* usa el veredicto del merge bot: un PR que mergeó una persona con el veredicto en contra cuenta como no cubierto.
-- *deploys* mide jobs de staging correctos, no rollbacks.
+- *deploys* mide jobs de staging correctos, no rollbacks. Un job que GitHub no inició o cuyo primer paso encontró el servidor apagado (`InvalidInstanceId` al enviar el comando, sin nada antes) no cuenta como despliegue y se informa aparte; ante la duda cuenta como falla. El target `aws-ec2-ssm` del harness busca por etiquetas: si no encuentra instancias cuenta como falla, porque también puede ser un error de configuración. Si el log no se puede leer, cuenta como falla.
+- *pr-verde* lo decide el p95 de `harness e2e run`, leído de la evidencia en `develop`: una por cambio, solo la última corrida correcta.
 - Los merges que el agente hace con tu cuenta se cuentan como persona.
-- Sin datos: falsos positivos de hooks, eficiencia del fan-out y líneas base.
+- La eficiencia del fan-out es informativa: no hay ejecución sin subagentes con que comparar.
 
 ## 20. Release del producto (`harness promote`)
 Para productos con varios repos: un solo PR, en el repo de infra, aprueba las versiones de todos y las despliega en orden. Reemplaza los pasos 4 (PR por repo) y 5 del flujo C en los repos que definan `RELEASE_REPO`; los demás siguen igual.

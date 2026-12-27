@@ -28,6 +28,7 @@ const COMMANDS = {
   e2e: 'e2e.mjs',
   metrics: 'metrics.mjs',
   promote: 'promote.mjs',
+  'tofu-test': 'tofu-test.mjs',
 };
 
 function usage() {

@@ -9,8 +9,8 @@ project: <Proyecto>                # project.name del perfil
 key: <KEY>                         # clave del tracker
 repo:
   name: <repo>
-  role: specs | schema | api | app | site
-  stack: docs | liquibase | nest | expo | astro
+  role: specs | schema | api | app | site | infra
+  stack: docs | liquibase | nest | expo | astro | tofu
 hub: <repo con rol specs>
 conventions:
   branches: harness                # feature/<KEY>-<n>-<slug> desde develop; hijos --<parte>; fix/ desde main
@@ -44,6 +44,7 @@ approvers:
 | liquibase | markdownlint, commitlint, verify | check-sql, db-proof, guard-direct-push | check-sql, db-proof | db-migration-reviewer |
 | nest | markdownlint, commitlint, verify | lint, typecheck, test, test-int, contract-lint, contract-diff, guard-direct-push | test-int, contract-diff | security-privacy-reviewer |
 | expo | markdownlint, commitlint, verify | lint, typecheck, test, build-web, e2e, guard-direct-push | e2e | security-privacy-reviewer |
+| tofu | markdownlint, commitlint, verify | verify (fmt, validate, tofu test), infra-plan, guard-direct-push | infra-plan | pipeline-security-reviewer |
 | astro | markdownlint, commitlint, verify | verify (astro check, test, build), guard-direct-push | build | — |
 
 Un cambio a `.github/workflows`, IaC o deploy suma `pipeline-security-reviewer` en cualquier stack.

@@ -143,9 +143,11 @@ function runE2e(ctx, o) {
     const ignore = () => {};
     process.on('SIGINT', ignore); process.on('SIGTERM', ignore);
     let status;
+    const started = Date.now();
     try {
       status = compose(['build']).status;
       if (status === 0) status = compose(['run', '--rm', '-T', 'e2e']).status;
+      const seconds = Math.round((Date.now() - started) / 1000);
       const junit = join(reports, 'junit.xml');
       const cases = existsSync(junit) ? parseJUnit(readFileSync(junit, 'utf8'), { time: true }) : [];
       const failed = cases.filter((c) => c.status === 'failed');
@@ -156,7 +158,7 @@ function runE2e(ctx, o) {
         compose(['logs', '--no-color', '--tail', '100']);
         return fail(`${problem}. No se escribe evidencia; trazas en ${reports}`);
       }
-      const evidence = `${JSON.stringify({ version: 1, at: new Date().toISOString(), repos: tested, cases: cases.map(({ name, status: s, seconds }) => ({ name, status: s, seconds })) }, null, 1)}\n`;
+      const evidence = `${JSON.stringify({ version: 1, at: new Date().toISOString(), seconds, repos: tested, cases: cases.map((c) => ({ name: c.name, status: c.status, seconds: c.seconds })) }, null, 1)}\n`;
       const written = picked.filter((p) => p.parent).map((p) => join(p.parent, e2eEvidencePath(o.change)));
       for (const path of written) { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, evidence); }
       ok = true;

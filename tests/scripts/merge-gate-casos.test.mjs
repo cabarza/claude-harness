@@ -86,6 +86,18 @@ describe('casos del piloto', () => {
     assert.equal(res.decision, 'blocked'); assert.match(res.items.find((i) => i.id === 'escenarios').detail, /SC-ABC-117-4/);
     r.cleanup();
   });
+  test('PR padre sin client.yaml: exige los escenarios de todo el plan y dice por qué', async () => {
+    const h = await hub();
+    const r = repo({ name: 'acme-back', role: 'api', branch: `feature/${ID}`, base: 'develop', files: { 'src/auth/auth.service.ts': 'a\n' } });
+    junit(r.dir, ['SC-ABC-117-1', 'SC-ABC-117-2', 'SC-ABC-117-3', 'SC-ABC-117-4']);
+    const scenarios = async () => (await gate(r, h, `feature/${ID}`, 'develop', ['--reports', 'reports'])).items.find((i) => i.id === 'escenarios');
+    assert.doesNotMatch((await scenarios()).detail, /client\.yaml/);
+    rmSync(join(r.dir, '.harness', 'client.yaml'));
+    const without = await scenarios();
+    assert.equal(without.ok, false);
+    assert.match(without.detail, /Falta repo\.name en \.harness\/client\.yaml/);
+    r.cleanup();
+  });
   test('PR padre en back: no exige los escenarios de los otros repos → merge', async () => {
     const h = await hub();
     const r = repo({ name: 'acme-back', role: 'api', branch: `feature/${ID}`, base: 'develop', files: { 'src/auth/auth.service.ts': 'a\n' } });

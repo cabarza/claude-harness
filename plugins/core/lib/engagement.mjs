@@ -78,15 +78,18 @@ export function projectSlug(p) {
  * Rutas permitidas: raíz del engagement, plugin del harness, scratch de Claude (tmp/claude-*), config dir del cliente,
  * allow_paths y la memoria de Claude Code de la raíz o del cwd de la sesión (si está dentro de la raíz).
  * La memoria de otras carpetas (otro cliente) sigue bloqueada.
+ * `read`: la herramienta solo lee; habilita además los resultados que Claude Code guarda de las sesiones del proyecto.
  */
-export function pathAllowed(target, profile, env = process.env, cwd = process.cwd()) {
+export function pathAllowed(target, profile, env = process.env, cwd = process.cwd(), { read = false } = {}) {
   if (!profile?.active || !profile.root) return true;
   const abs = resolve(expandHome(String(target)));
   const allowed = [profile.root, ...profile.allowPaths];
   const configDir = resolve(expandHome(env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')));
   const inRoot = (x) => x === profile.root || x.startsWith(profile.root + sep);
   for (const dir of [profile.root, ...(cwd && inRoot(resolve(cwd)) ? [resolve(cwd)] : [])]) {
-    allowed.push(join(configDir, 'projects', projectSlug(dir), 'memory'));
+    const project = join(configDir, 'projects', projectSlug(dir));
+    allowed.push(join(project, 'memory'));
+    if (read && abs.startsWith(project + sep) && abs.slice(project.length + 1).split(sep)[1] === 'tool-results') return true;
   }
   const tmpScratch = [tmpdir(), '/tmp'].map((t) => resolve(t));
   if (tmpScratch.some((t) => abs.startsWith(t + sep) && /^claude-/.test(abs.slice(t.length + 1)))) return true;

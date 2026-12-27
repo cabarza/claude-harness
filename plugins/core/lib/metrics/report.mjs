@@ -63,16 +63,18 @@ const outputOf = (c) => c.tokens.main.output + c.tokens.subagent.output;
 const tokensOf = (changes) => changes.filter((c) => c.end && c.tokens && !c.partialSince).map(outputOf);
 const greensOf = (changes) => changes.filter((c) => c.end && c.greenMs !== null).map((c) => c.greenMs);
 
-/** Con qué se compara una fase: las medianas de lo cerrado antes de su inicio. */
+/** Con qué se compara una fase: las medianas de lo cerrado antes de su inicio (null con muy pocos datos). */
 export function baseline(changes, since) {
   const before = changes.filter((c) => c.end && Date.parse(c.end) < Date.parse(since));
-  return { tokens: median(tokensOf(before)), greenMs: median(greensOf(before)) };
+  const of = (values) => (values.length < MIN_SAMPLES ? null : median(values));
+  const tokens = tokensOf(before);
+  return { tokens: of(tokens), greenMs: of(greensOf(before)), count: tokens.length };
 }
 
 /** p95 por rango más cercano. */
 const p95 = (values) => [...values].sort((a, b) => a - b)[Math.ceil(values.length * 0.95) - 1];
 
-function metrics({ changes, prs, ci, deploys, escapes, blocks, e2e, incomplete, base }) {
+function metrics({ changes, prs, ci, deploys, escapes, blocks, e2e, e2eIncomplete, incomplete, base }) {
   const none = (id, detail, value = '—') => ({ id, value, state: 'sin-datos', detail });
   const verdict = (ok) => (ok ? 'verde' : 'rojo');
   const ratio = (id, good, total, passes, { detail, unit, extra = '' }) => {
@@ -94,6 +96,7 @@ function metrics({ changes, prs, ci, deploys, escapes, blocks, e2e, incomplete, 
     const green = median(greensOf(changes));
     const value = green === null ? '—' : `${time(green)} (mediana)`;
     const from = typeof base?.greenMs === 'number' ? `; línea base del PR verde: ${time(base.greenMs)}` : '';
+    if (incomplete || e2eIncomplete) return none('pr-verde', `datos ${incomplete ? 'de GitHub' : 'de E2E'} incompletos${from}`, value);
     if (e2e.length < MIN_SAMPLES) return none('pr-verde', `E2E: ${e2e.length} de ${MIN_SAMPLES} corridas necesarias para el p95${from}`, value);
     const limit = p95(e2e.map((r) => r.seconds));
     return { id: 'pr-verde', value, state: verdict(limit < E2E_LIMIT_S), detail: `E2E p95 ${time(limit * 1000)} (límite 15 m) en ${e2e.length} corridas${from}` };
@@ -129,7 +132,7 @@ function metrics({ changes, prs, ci, deploys, escapes, blocks, e2e, incomplete, 
   ];
 }
 
-export function buildReport({ usage, waits, escapes, repos, sessionStats, blocks = [], e2e = [], phase = null, since = null, change = null }) {
+export function buildReport({ usage, waits, escapes, repos, sessionStats, blocks = [], e2e = { runs: [], errors: [], untimed: 0 }, phase = null, since = null, change = null }) {
   const after = (ts) => !since || Date.parse(ts) >= Date.parse(since);
   const prs = repos.flatMap((r) => r.prs);
   const ci = repos.flatMap((r) => r.ci);
@@ -150,14 +153,16 @@ export function buildReport({ usage, waits, escapes, repos, sessionStats, blocks
   const metricsFrom = (start) => {
     const inside = (ts) => !start || Boolean(ts && Date.parse(ts) >= Date.parse(start));
     return metrics({
-      changes: every.filter((c) => inside(c.end)), prs: prs.filter((p) => inside(p.createdAt)), ci: ci.filter((r) => inside(r.updatedAt)),
+      changes: every.filter((c) => inside(c.end)), prs: prs.filter((p) => inside(p.mergedAt ?? p.createdAt)), ci: ci.filter((r) => inside(r.updatedAt)),
       deploys: repos.flatMap((r) => r.deploys).filter((d) => inside(d.at)), escapes: escapes.filter((e) => inside(e.ts)),
-      blocks: blocks.filter((b) => inside(b.ts)), e2e: e2e.filter((r) => inside(r.at)), incomplete, base: phase?.baseline,
+      blocks: blocks.filter((b) => inside(b.ts)), e2eIncomplete: e2e.errors.length > 0, e2e: e2e.runs.filter((r) => inside(r.at)), incomplete, base: phase?.baseline,
     });
   };
 
   const total = sum(used.map((u) => u.output));
   const warnings = repos.flatMap((r) => [...r.errors, ...(r.notes ?? [])].map((e) => `${r.name}: ${e}`));
+  warnings.push(...e2e.errors);
+  if (e2e.untimed) warnings.push(`${e2e.untimed} evidencia(s) E2E antiguas sin duración: no entran en el p95.`);
   const { bad, lines, noOrigin } = sessionStats;
   if (lines && bad === lines) warnings.push('Ninguna línea de sesión se pudo leer: el formato de las sesiones pudo cambiar.');
   else if (bad) warnings.push(`${bad} línea(s) de sesión ilegibles.`);

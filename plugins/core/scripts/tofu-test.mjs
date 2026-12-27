@@ -1,12 +1,12 @@
 // harness tofu-test: corre `tofu test` por módulo y escribe el JUnit que lee el merge bot (§32 S2).
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, dirname, relative, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { parseCli, toPosix, UsageError, walk } from './_util.mjs';
 
 const HELP = `Uso: harness tofu-test [--modules <dir>] [--out <dir>] [--tofu <comando>]
 
-Corre init y test en cada módulo con *.tftest.hcl y escribe <out>/junit-tofu.xml con un caso por \`run\`.
+Corre init y test en cada módulo con pruebas (*.tftest.hcl, *.tofutest.hcl) y escribe <out>/junit-tofu.xml con un caso por \`run\`.
 Nombra cada \`run\` con el escenario que prueba (SC-<KEY>-<n>-<m>-…) para que el merge bot lo encuentre.
 
   --modules  carpeta de los módulos (default: infra/tofu/modules)
@@ -21,16 +21,18 @@ const STATUS = { pass: 'passed', skip: 'skipped' };
 export function parseTofuTest(stdout) {
   const cases = [];
   const messages = [];
+  let finished = false;
   for (const line of String(stdout).split('\n')) {
     if (!line.trim()) continue;
     let row = null;
     try { row = JSON.parse(line); } catch { /* texto suelto */ }
     if (!row || typeof row !== 'object') { messages.push(line); continue; }
     if (row['@message']) messages.push([row['@message'], row.diagnostic?.detail].filter(Boolean).join(': '));
+    if (row.type === 'test_summary') finished = true;
     const t = row.type === 'test_run' ? row.test_run : null;
     if (t) cases.push({ file: t.path ?? '', name: t.run ?? '', status: STATUS[t.status] ?? 'failed' });
   }
-  return { cases, messages };
+  return { cases, messages, finished };
 }
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -51,11 +53,13 @@ function testModule(ctx, tofu, dir, name) {
     return [{ file: name, name: 'init', status: 'failed' }];
   }
   const r = exec('test -json');
-  const { cases, messages } = parseTofuTest(r.stdout ?? '');
+  const { cases, messages, finished } = parseTofuTest(r.stdout ?? '');
   if (messages.length) ctx.stdout.write(`${messages.join('\n')}\n`);
   if (r.stderr) ctx.stderr.write(r.stderr);
   const out = cases.map((c) => ({ ...c, file: `${name}/${c.file}` }));
-  if (!cases.length || (r.status !== 0 && !cases.some((c) => c.status === 'failed'))) out.push({ file: name, name: 'test', status: 'failed' });
+  const failed = cases.some((c) => c.status === 'failed');
+  const proven = r.status === 0 && finished && cases.some((c) => c.status === 'passed');
+  if (!failed && !proven) out.push({ file: name, name: 'test', status: 'failed' });
   return out;
 }
 
@@ -67,14 +71,14 @@ export async function run(argv, ctx) {
     const report = resolve(ctx.cwd, o.out ?? 'reports', 'junit-tofu.xml');
     rmSync(report, { force: true });
 
-    let modules = [];
-    try { modules = readdirSync(base, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort(); } catch { /* sin carpeta: no hay pruebas */ }
-    modules = modules.filter((m) => walk(join(base, m), { skipDir: (n) => n === '.terraform' }).some((f) => f.endsWith('.tftest.hcl')));
+    // Un módulo es la carpeta que tiene pruebas, o la que contiene su tests/; puede haber módulos anidados.
+    const files = walk(base, { skipDir: (n) => n === '.terraform' }).filter((f) => /\.(tftest|tofutest)\.(hcl|json)$/.test(f));
+    const modules = [...new Set(files.map((f) => (basename(dirname(f)) === 'tests' ? dirname(dirname(f)) : dirname(f))))].sort();
     if (!modules.length) {
       ctx.stderr.write(`harness tofu-test: no encontré pruebas (*.tftest.hcl) en ${toPosix(relative(ctx.cwd, base)) || '.'}.\n`);
       return 1;
     }
-    const cases = modules.flatMap((m) => testModule(ctx, o.tofu ?? 'tofu', toPosix(relative(ctx.cwd, join(base, m))), m));
+    const cases = modules.flatMap((m) => testModule(ctx, o.tofu ?? 'tofu', toPosix(relative(ctx.cwd, m)) || '.', toPosix(relative(base, m)) || '.'));
     mkdirSync(dirname(report), { recursive: true });
     writeFileSync(report, toJUnit(cases));
     const failed = cases.filter((c) => c.status === 'failed');

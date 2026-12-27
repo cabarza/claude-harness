@@ -44,7 +44,8 @@ con ticket propio en cada proyecto). Mutation testing y `flaky-investigator`.
 Se cuentan aparte, y el reporte siempre muestra cuántos son y por qué:
 
 - **no iniciado**: el job falló sin runner ni pasos;
-- **servidor apagado**: el log del job fallido contiene `InvalidInstanceId`.
+- **servidor apagado**: lo primero que devuelve el despliegue es `InvalidInstanceId`; si antes corrió o falló algo, cuenta como
+  falla (precisado tras la revisión).
 
 Si el log no se puede leer, cuenta como falla. Umbral sin cambios (≥ 90 %).
 

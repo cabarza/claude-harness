@@ -102,13 +102,31 @@ test('un job que nunca partió no llegó al servidor, sin pedir su log', () => {
   assert.deepEqual([r.deploy.ok, r.deploy.reached, r.askedLog], [false, 'no-iniciado', false]);
 });
 test('servidor apagado se reconoce en el log; cualquier otro error es falla', () => {
-  assert.equal(deployOf(job('staging', 'failure'), ok('An error occurred (InvalidInstanceId) when calling SendCommand')).deploy.reached, 'servidor-apagado');
-  assert.equal(deployOf(job('staging', 'failure'), ok('despliegue no sano')).deploy.reached, null);
+  const reached = (...lines) => deployOf(job('staging', 'failure'), ok(lines.map((l) => `2026-01-01T00:00:00.0000000Z ${l}`).join('\n'))).deploy.reached;
+  const off = 'aws: [ERROR]: An error occurred (InvalidInstanceId) when calling the SendCommand operation: Instances not in a valid state';
+  const start = ['##[group]Run deploy.sh', '\u001b[36;1mdeploy.sh\u001b[0m', '##[endgroup]', ''];
+  assert.equal(reached(...start, off, '##[error]Process completed with exit code 254.'), 'servidor-apagado');
+  assert.equal(reached(...start, 'despliegue no sano'), null);
+  assert.equal(reached(...start, 'la versión nueva no responde', off), null, 'ya había corrido algo: el despliegue pudo tumbar el servidor');
+  assert.equal(reached(...start, 'no sano', '##[error]exit 1', ...start, off), null, 'el fallo fue antes, en otro paso');
+  assert.equal(reached('##[group]Run x', `\u001b[36;1mgrep "${off}"\u001b[0m`, '##[endgroup]', 'no sano'), null, 'el texto del script no es un error');
 });
 test('un log ilegible cuenta como falla y avisa, sin marcar el repo como incompleto', () => {
   const r = deployOf(job('staging', 'failure'), { status: 1, stdout: '', stderr: 'HTTP 410' });
   assert.deepEqual([r.deploy.ok, r.deploy.reached, r.errors], [false, null, []]);
   assert.match(r.notes[0], /log.*HTTP 410/);
+});
+test('una falla real no desaparece al relanzar con el servidor apagado', () => {
+  const attempts = (...list) => collectRepo((args) => {
+    if (args[0] === 'pr') return ok([]);
+    if (args[1].includes('/logs')) return ok('no sano');
+    if (args[1].includes('/jobs')) { assert.match(args[1], /filter=all/); return ok({ jobs: list }); }
+    return ok(JSON.stringify(run(10, 'deploy')));
+  }, 'o/api', { key: 'PROJ', role: 'api' }).deploys.map((d) => [d.ok, d.reached]);
+  const never = { runner_id: 0, steps: [] };
+  assert.deepEqual(attempts(job('staging', 'failure', { run_attempt: 1 }), job('staging', 'failure', { ...never, run_attempt: 2 })), [[false, null]]);
+  assert.deepEqual(attempts(job('staging', 'failure', { run_attempt: 1 }), job('staging', 'success', { run_attempt: 2 })), [[true, null]], 'como antes: cuenta el último que llegó');
+  assert.deepEqual(attempts(job('staging', 'failure', { ...never, run_attempt: 1 }), job('staging', 'failure', { ...never, run_attempt: 2 })), [[false, 'no-iniciado']]);
 });
 test('un despliegue correcto no pide el log', () => {
   const r = deployOf(job('staging', 'success'));

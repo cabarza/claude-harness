@@ -11,6 +11,14 @@ test('lee la duración desde origin/develop, sin repetir la corrida ni inventar 
   const repos = [tmpRepo({ files }), tmpRepo({ files: { '.harness/evidence/e2e-PROJ-1-x.json': ev(A, 300) } }), tmpRepo()];
   try {
     for (const r of repos.slice(0, 2)) r.run('update-ref', 'refs/remotes/origin/develop', 'HEAD');
-    assert.deepEqual(readE2eRuns([...repos.map((r) => r.dir), '/no-existe']), [{ at: A, seconds: 300 }]);
+    for (const r of repos.slice(0, 2)) r.run('remote', 'add', 'origin', r.dir);
+    const all = readE2eRuns([...repos.map((r) => r.dir), '/no-existe']);
+    assert.deepEqual([all.runs, all.untimed], [[{ at: A, seconds: 300 }], 1]);
+    assert.equal(all.errors.length, 3, all.errors.join('; '));
+    assert.match(all.errors.join('\n'), /PROJ-3-z\.json/);
+    const clean = readE2eRuns([repos[1].dir]);
+    assert.deepEqual([clean.runs.length, clean.errors], [1, []]);
+    repos[1].run('remote', 'set-url', 'origin', '/no-existe');
+    assert.equal(readE2eRuns([repos[1].dir]).errors.length, 1, 'sin fetch, lo local puede estar viejo');
   } finally { repos.forEach((r) => r.cleanup()); }
 });

@@ -65,8 +65,8 @@ function startPhase(ctx, ledger, o, closed, errors) {
   }
   const phase = { name: o.name.trim(), since: o.since, baseline: baseline(closed, o.since) };
   savePhase(ledger, phase, { force: o.force });
-  const { tokens, greenMs } = phase.baseline;
-  ctx.stdout.write(`Fase «${phase.name}» desde ${phase.since}. Línea base: ${tokens === null ? 'sin datos de tokens' : `${Math.round(tokens)} tokens de salida por cambio`}, ${greenMs === null ? 'sin datos de PR verde' : `PR verde en ${Math.round(greenMs / 60000)} min`}.\n`);
+  const { tokens, greenMs, count } = phase.baseline;
+  ctx.stdout.write(`Fase «${phase.name}» desde ${phase.since}. Línea base (${count} cambios cerrados antes; se necesitan 5): ${tokens === null ? 'sin datos de tokens' : `${Math.round(tokens)} tokens de salida por cambio`}, ${greenMs === null ? 'sin datos de PR verde' : `PR verde en ${Math.round(greenMs / 60000)} min`}.\n`);
   return 0;
 }
 

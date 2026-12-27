@@ -296,7 +296,7 @@ El bot evalúa cuando termina `ci`, `image`, `web` o `infra-plan`. Si un repo ti
 **Escenarios de un repo de infra.** El bot lee los resultados del artefacto `junit` de `ci`. La plantilla `tofu` ya lo publica; en un repo anterior, agrega:
 - `.harness/client.yaml` con `repo.name` y `repo.role: infra`. Sin el nombre, el bot exige los escenarios de todos los repos del plan y lo dice en su comentario.
 - En `Taskfile.yml`, `harness tofu-test --tofu "{{.TOFU}}"` en lugar de un `tofu test` por módulo. Nombra cada `run` con su escenario (`SC-<KEY>-<n>-<m>-…`).
-- Si hay pruebas de Node: `node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=reports/junit-node.xml scripts/` (crea antes `reports/`).
+- Si hay pruebas de Node: `node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=reports/junit-node.xml "scripts/**/*.test.mjs"` (crea antes `reports/`).
 - En `ci.yml`, el checkout del CLI y la subida del artefacto `junit`, como en la plantilla.
 
 Un PR hijo que solo cambia el contrato (`contracts/**`, YAML o JSON) todavía no tiene código que probar: sus escenarios quedan diferidos al PR padre, que los exige con test en verde. Si el PR también toca código, rige la regla normal.
@@ -449,7 +449,7 @@ Solo lee GitHub y las sesiones locales de Claude Code. Tarda algunos minutos: co
 - Con sesiones antiguas sin marca de mensaje humano, la espera del cambio sale «sin datos».
 - La atribución a un cambio se deduce de las menciones a `<KEY>-<n>`; revisa el porcentaje «sin atribuir».
 - *spec-coverage* usa el veredicto del merge bot: un PR que mergeó una persona con el veredicto en contra cuenta como no cubierto.
-- *deploys* mide jobs de staging correctos, no rollbacks. Un job que GitHub no inició o que encontró el servidor apagado (`InvalidInstanceId`) no cuenta como despliegue y se informa aparte. Si el log no se puede leer, cuenta como falla.
+- *deploys* mide jobs de staging correctos, no rollbacks. Un job que GitHub no inició o cuyo primer paso encontró el servidor apagado (`InvalidInstanceId` al enviar el comando, sin nada antes) no cuenta como despliegue y se informa aparte; ante la duda cuenta como falla. El target `aws-ec2-ssm` del harness busca por etiquetas: si no encuentra instancias cuenta como falla, porque también puede ser un error de configuración. Si el log no se puede leer, cuenta como falla.
 - *pr-verde* lo decide el p95 de `harness e2e run`, leído de la evidencia en `develop`: una por cambio, solo la última corrida correcta.
 - Los merges que el agente hace con tu cuenta se cuentan como persona.
 - La eficiencia del fan-out es informativa: no hay ejecución sin subagentes con que comparar.

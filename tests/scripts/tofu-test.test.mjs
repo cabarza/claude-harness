@@ -8,6 +8,7 @@ import { parseJUnit } from '../../plugins/core/scripts/spec-coverage.mjs';
 import { fakeCtx } from '../helpers/fake-ctx.mjs';
 
 const runLine = (name, status) => JSON.stringify({ type: 'test_run', '@message': `${name}... ${status}`, test_run: { path: 'tests/a.tftest.hcl', run: name, status } });
+const SUMMARY = JSON.stringify({ type: 'test_summary', test_summary: { status: 'pass' } });
 const dirs = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
 
@@ -20,7 +21,7 @@ function repo(modules) {
     if (m.tests !== false) put(`infra/tofu/modules/${name}/tests/a.tftest.hcl`, '');
     put(`fake/${name}.init`, String(m.init ?? 0));
     put(`fake/${name}.test`, String(m.test ?? 0));
-    put(`fake/${name}.out`, m.out ?? '');
+    put(`fake/${name}.out`, `${m.out ?? ''}\n${m.cut ? '' : SUMMARY}\n`);
   }
   put('tofu', `#!/bin/sh
 m=$(basename "\${1#-chdir=}")
@@ -69,12 +70,30 @@ test('init que falla deja un caso fallido y no corre las pruebas', async () => {
   assert.doesNotMatch(readFileSync(join(dir, 'calls.log'), 'utf8'), /a test/);
 });
 test('test que sale con error sin casos fallidos, o sin ningún caso, es falla', async () => {
-  const cut = await exec(repo({ a: { test: 1, out: `${runLine('x', 'pass')}\n{"type":"test_r` } }));
+  const cut = await exec(repo({ a: { test: 1, cut: true, out: `${runLine('x', 'pass')}\n{"type":"test_r` } }));
   assert.equal(cut.code, 1);
   assert.deepEqual(names(cut).at(-1), ['a', 'test', 'failed']);
   const none = await exec(repo({ a: { out: '' } }));
   assert.equal(none.code, 1);
   assert.deepEqual(names(none), [['a', 'test', 'failed']]);
+});
+test('salida cortada con código 0, o todo omitido, es falla', async () => {
+  for (const m of [{ cut: true, out: runLine('x', 'pass') }, { out: runLine('x', 'skip') }]) {
+    const r = await exec(repo({ a: m }));
+    assert.equal(r.code, 1);
+    assert.deepEqual(names(r).at(-1), ['a', 'test', 'failed']);
+  }
+});
+test('módulos anidados y todos los formatos de prueba se ejecutan; .terraform no', async () => {
+  const dir = repo({ uno: { out: runLine('x', 'pass') }, sub: { tests: false, out: runLine('y', 'pass') }, json: { tests: false, out: runLine('z', 'pass') } });
+  const base = join(dir, 'infra/tofu/modules');
+  for (const [d, f] of [['uno/sub', 'b.tofutest.hcl'], ['json/tests', 'c.tftest.json'], ['uno/.terraform/modules/ajeno/tests', 'd.tftest.hcl']]) {
+    mkdirSync(join(base, d), { recursive: true });
+    writeFileSync(join(base, d, f), '');
+  }
+  const r = await exec(dir);
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual(r.cases.map((c) => c.classname), ['json/tests/a.tftest.hcl', 'uno/tests/a.tftest.hcl', 'uno/sub/tests/a.tftest.hcl']);
 });
 test('sin ninguna prueba sale 1 y no deja el reporte anterior', async () => {
   const dir = repo({ a: { tests: false } });

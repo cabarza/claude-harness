@@ -112,6 +112,7 @@ describe('repo de infra: escenarios visibles para el merge bot', () => {
     const dir = mkdtempSync(join(tmpdir(), 'harness-infra-')); dirs.push(dir);
     const vars = ['PROJECT=Acme', 'REPO=acme-infra', 'DESCRIPTION=x', 'TICKET_KEY=PROJ'].flatMap((v) => ['--var', v]);
     assert.equal(await scaffold(['tofu', '--dest', dir, ...vars], fakeCtx(dir, {}).ctx), 0);
+    assert.match(readFileSync(join(dir, '.gitignore'), 'utf8'), /^infra\/tofu\/modules\/\*\*\/\.terraform\.lock\.hcl$/m, 'las pruebas de módulos no ensucian el árbol');
     assert.deepEqual(repoInfo(dir), { name: 'acme-infra', role: 'infra' });
   });
 });

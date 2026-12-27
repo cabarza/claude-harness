@@ -99,6 +99,10 @@ test('ruleOf no deja rutas, comandos ni texto vacío en ningún motivo del guard
     assert.doesNotMatch(rule, /[/`(:]|secreta/, reason);
   }
 });
+test('ruleOf: un acento grave o un paréntesis en el dato no dejan escapar el resto', () => {
+  assert.doesNotMatch(ruleOf("[harness] `aws ec2 'create-x` hunter2 SECRET'` modifica infraestructura"), /hunter2|SECRET/);
+  assert.doesNotMatch(ruleOf('[harness] Acceso a un archivo de secretos (a`b hunter2) prohibido.'), /hunter2/);
+});
 test('el mismo bloqueo en dos archivos de sesión cuenta una vez', () => {
   const config = mkdtempSync(join(tmpdir(), 'metrics-'));
   try {

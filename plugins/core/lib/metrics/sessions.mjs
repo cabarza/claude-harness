@@ -14,9 +14,9 @@ const textOf = (content) => (typeof content === 'string' ? content : blocks(cont
 
 const DENIED = /^PreToolUse:\S+ hook error: (\[harness\] [\s\S]+)$/;
 
-/** Regla de un motivo del guard, sin los datos que lleva (comando, ruta, valor). */
+/** Regla de un motivo del guard, sin los datos que lleva (comando, ruta, valor): del primer al último acento grave, todo es dato. */
 export function ruleOf(reason) {
-  const text = String(reason).replace(/^\[harness\]\s*/, '').replace(/`[^`]*`/g, ' ').split(/[`(:|]/)[0];
+  const text = String(reason).replace(/^\[harness\]\s*/, '').split('(')[0].replace(/`.*`/s, ' ').split(/[`:|]/)[0];
   const rule = text.split(/\s+/).filter((w) => w && !w.includes('/')).join(' ').slice(0, 80).trim();
   return rule || 'sin clasificar';
 }

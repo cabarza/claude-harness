@@ -215,13 +215,14 @@ test('tokens: con menos de 5 cambios, sin línea base o con GitHub incompleto no
 });
 test('PR verde: decide el p95 de E2E de la fase', () => {
   const e2e = (...s) => s.map((seconds, i) => ({ at: day(11, i), seconds }));
-  const state = (runs) => metric(inPhase([1], { e2e: runs }), 'pr-verde').state;
+  const state = (runs, extra = {}) => metric(inPhase([1], { e2e: { runs, errors: [], untimed: 0, ...extra } }), 'pr-verde').state;
   assert.equal(state(e2e(1, 1, 1, 1, 899)), 'verde');
   assert.equal(state(e2e(1, 1, 1, 1, 900)), 'rojo');
   assert.equal(state(e2e(...Array(19).fill(1), 5000)), 'verde', 'p95 por rango más cercano: 19 de 20');
   assert.equal(state(e2e(1, 1, 1, 1)), 'sin-datos');
   assert.equal(state([...e2e(1, 1, 1, 1), { at: day(1), seconds: 1 }]), 'sin-datos', 'las anteriores a la fase no cuentan');
-  assert.match(metric(inPhase([1], { e2e: e2e(1, 1, 1, 1, 1) }), 'pr-verde').detail, /línea base.*10 m/);
+  assert.equal(state(e2e(1, 1, 1, 1, 1), { errors: ['api: sin fetch'] }), 'sin-datos', 'lo que no se leyó podría ser lo lento');
+  assert.match(metric(inPhase([1], { e2e: { runs: e2e(1, 1, 1, 1, 1), errors: [], untimed: 0 } }), 'pr-verde').detail, /línea base.*10 m/);
 });
 const block = (n, extra = {}) => ({ id: `t${n}`, session: 's', ts: day(11), tool: 'Read', rule: 'Ruta fuera', change: null, verdict: 'correcto', ...extra });
 test('falsos positivos: solo con todos los bloqueos de la fase revisados', () => {
@@ -257,9 +258,9 @@ test('fan-out informativo: tokens y duración de los cambios con subagentes', ()
 });
 test('línea base: medianas de lo cerrado antes de la fecha', () => {
   const c = (end, output, greenMs) => ({ end, greenMs, partialSince: null, tokens: { main: { output }, subagent: { output: 0 } } });
-  const changes = [c(day(1), 10, 5), c(day(2), 30, null), c(day(10), 999, 999), c(null, 999, 999), { ...c(day(3), 999, 7), partialSince: 'x' }];
-  assert.deepEqual(baseline(changes, '2026-02-10'), { tokens: 20, greenMs: 6 });
-  assert.deepEqual(baseline([], '2026-02-10'), { tokens: null, greenMs: null });
+  const changes = [...[10, 20, 30, 40, 50].map((o, i) => c(day(i + 1), o, i < 4 ? 5 : null)), c(day(10), 999, 999), c(null, 999, 999), { ...c(day(3), 999, 7), partialSince: 'x' }];
+  assert.deepEqual(baseline(changes, '2026-02-10'), { tokens: 30, greenMs: 5, count: 5 });
+  assert.deepEqual(baseline(changes.slice(0, 4), '2026-02-10'), { tokens: null, greenMs: null, count: 4 }, 'menos de 5 no son una línea base');
 });
 
 test('phase start: valida, no guarda con GitHub incompleto y no se pisa', async () => {
@@ -316,4 +317,9 @@ test('blocks lista los pendientes con su detalle, sin GitHub, y mark los resuelv
     assert.match((await cli(s.repo.dir)).out, /detalle no disponible/);
     assert.equal(existsSync(join(s.base, 'llamado')), false);
   } finally { s.cleanup(); }
+});
+
+test('un PR abierto antes de la fase y mergeado en ella cuenta en la fase', () => {
+  const r = inPhase([1], { repos: [{ ...api, deploys: [], ci: [], prs: [pr({ createdAt: day(5), mergedAt: day(12), scenarios: false }), pr({ createdAt: day(12), mergedAt: day(13), scenarios: true })] }] });
+  assert.deepEqual([metric(r, 'spec-coverage').value, metric(r, 'spec-coverage').state], ['1 de 2 (50 %)', 'rojo']);
 });

@@ -1,6 +1,6 @@
 # Métricas de la Fase 2: diseño
 
-Fecha: 2026-12-26. Estado: pendiente de aprobación.
+Fecha: 2026-12-26. Estado: aprobado (2026-12-27).
 
 ## Intención
 

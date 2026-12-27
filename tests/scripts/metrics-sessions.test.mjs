@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseSession, projectSlug, readSessions } from '../../plugins/core/lib/metrics/sessions.mjs';
+import { parseSession, projectSlug, readSessions, ruleOf } from '../../plugins/core/lib/metrics/sessions.mjs';
 
 const at = (m) => `2026-01-01T10:${String(m).padStart(2, '0')}:00.000Z`;
 const human = (m, text, extra = {}) => ({ type: 'user', uuid: `u${m}`, timestamp: at(m), origin: { kind: 'human' }, message: { content: text }, ...extra });
@@ -68,4 +68,44 @@ test('la rama solo manda cuando cambia: una mención posterior se mantiene', () 
   const on = (row) => ({ ...row, gitBranch: 'feature/PROJ-5-x' });
   const r = parse([on(bot(0, 'a', 1)), on(human(1, 'ahora propón PROJ-6')), on(bot(2, 'b', 1)), { ...bot(3, 'c', 1), gitBranch: 'feature/PROJ-7-y' }]);
   assert.deepEqual(r.usage.map((u) => u.change), ['PROJ-5', 'PROJ-6', 'PROJ-7']);
+});
+
+const denied = (m, id, reason, extra = {}) => ({ type: 'user', uuid: `r${id}`, timestamp: at(m), toolUseResult: 'Error', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: true, content: reason }] }, ...extra });
+const ROUTE = 'PreToolUse:Read hook error: [harness] Ruta fuera del engagement activo (/w/acme): /home/x/privado.txt';
+const reads = (id) => bot(0, `m${id}`, 1, [{ type: 'tool_use', id, name: 'Read', input: { file_path: '/home/x/privado.txt' } }]);
+
+test('un bloqueo del harness se registra con su regla y el detalle queda aparte', () => {
+  const r = parse([human(0, 'PROJ-1'), reads('t1'), denied(1, 't1', ROUTE)]);
+  assert.deepEqual(r.blocks, [{ id: 't1', session: 's', ts: at(1), tool: 'Read', rule: 'Ruta fuera del engagement activo', change: 'PROJ-1' }]);
+  assert.match(r.blockDetails.get('t1').reason, /privado\.txt/);
+  assert.equal(r.blockDetails.get('t1').target, '/home/x/privado.txt');
+});
+test('el motivo también llega como bloques de texto; sin fecha toma la última vista', () => {
+  const r = parse([reads('t1'), { ...denied(1, 't1', [{ type: 'text', text: ROUTE }]), timestamp: undefined }]);
+  assert.deepEqual([r.blocks.length, r.blocks[0].ts], [1, at(0)]);
+});
+test('no son bloqueos: errores de otro origen, de otro hook, o la frase dentro de una salida', () => {
+  const other = ['Exit code 1', 'PreToolUse:Bash hook error: otro plugin', `grep: ${ROUTE}`].map((text, i) => denied(i, `t${i}`, text));
+  assert.equal(parse([...other, denied(5, 't9', ROUTE, { message: { content: [{ type: 'tool_result', tool_use_id: 't9', content: ROUTE }] } })]).blocks.length, 0);
+});
+test('ruleOf no deja rutas, comandos ni texto vacío en ningún motivo del guard', () => {
+  const src = ['bash-guard', 'file-guard', 'pre-tool-use'].map((n) => readFileSync(new URL(`../../plugins/core/lib/${n}.mjs`, import.meta.url), 'utf8')).join('\n');
+  const reasons = [...src.matchAll(/(?:deny\(|reason: |reasons: \[)(`(?:\\.|[^`\\])*`|'(?:\\.|[^'\\])*')/g)]
+    .map((m) => m[1].slice(1, -1).replace(/\\`/g, '`').replace(/\$\{[^}]*\}/g, '/secreta/x.env'));
+  assert.ok(reasons.length > 40, String(reasons.length));
+  for (const reason of reasons) {
+    const rule = ruleOf(`[harness] ${reason}`);
+    assert.ok(rule && rule.length <= 80, reason);
+    assert.doesNotMatch(rule, /[/`(:]|secreta/, reason);
+  }
+});
+test('el mismo bloqueo en dos archivos de sesión cuenta una vez', () => {
+  const config = mkdtempSync(join(tmpdir(), 'metrics-'));
+  try {
+    const dir = join(config, 'projects', projectSlug('/w/proj'));
+    mkdirSync(dir, { recursive: true });
+    for (const n of ['a', 'b']) writeFileSync(join(dir, `${n}.jsonl`), jsonl([reads('t1'), denied(1, 't1', ROUTE)]));
+    const r = readSessions(config, ['/w/proj'], 'PROJ');
+    assert.deepEqual([r.blocks.length, r.blockDetails.size], [1, 1]);
+  } finally { rmSync(config, { recursive: true, force: true }); }
 });

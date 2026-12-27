@@ -47,9 +47,18 @@ function mergeFile(file, incoming) {
   return all;
 }
 
-export function mergeLedger(dir, { usage, waits }) {
+export function mergeLedger(dir, { usage, waits, blocks = [] }) {
   ensure(dir);
-  return { usage: mergeFile(join(dir, 'usage.jsonl'), usage), waits: mergeFile(join(dir, 'waits.jsonl'), waits) };
+  return { usage: mergeFile(join(dir, 'usage.jsonl'), usage), waits: mergeFile(join(dir, 'waits.jsonl'), waits), blocks: mergeFile(join(dir, 'blocks.jsonl'), blocks) };
+}
+
+/** Veredicto de una persona sobre un bloqueo: 'falso' (no debió bloquear) o 'correcto'. */
+export function markBlocks(dir, ids, verdict) {
+  const file = join(dir, 'blocks.jsonl');
+  const known = new Map(readRows(file).map((r) => [r.id, r]));
+  const unknown = ids.filter((id) => !known.has(id));
+  if (unknown.length) throw new UsageError(`Bloqueo desconocido: ${unknown.join(', ')}. Mira los ids con \`harness metrics blocks\`.`);
+  mergeFile(file, ids.map((id) => ({ ...known.get(id), verdict })));
 }
 
 export function addEscape(dir, { kind, note, change = null }) {

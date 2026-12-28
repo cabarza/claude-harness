@@ -42,3 +42,18 @@ export function freshE2eCases(cwd, changeId) {
   const e = readE2eEvidence(cwd, changeId);
   return e && Object.values(e.repos).includes(codeHash(cwd)) ? e.cases : [];
 }
+
+export const mutationEvidencePath = (changeId) => `${EVIDENCE_DIR}mutation-${changeId}.json`;
+
+const count = (n) => Number.isInteger(n) && n >= 0;
+
+/** Evidencia de mutation a partir de su texto; null si no se puede leer o sus números no cuadran. */
+export function parseMutationEvidence(raw) {
+  try {
+    const e = JSON.parse(raw);
+    return e?.version === 1 && typeof e.hash === 'string' && Array.isArray(e.ranges) && count(e.total) && count(e.detected) && e.detected <= e.total ? e : null;
+  } catch { return null; }
+}
+
+/** Evidencia de mutation commiteada en HEAD; null si no está o no se puede leer. */
+export const readMutationEvidence = (cwd, changeId) => parseMutationEvidence(git(['show', `HEAD:${mutationEvidencePath(changeId)}`], { cwd, allowFail: true }));

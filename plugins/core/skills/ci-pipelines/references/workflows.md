@@ -27,7 +27,7 @@ Nombres del MVP (acuerdo §31): `cd-dev.yml`, `cd-staging.yml` y `cd-prod.yml`, 
 | `infra-apply.yml` | push a `develop` en `infra/**`, o manual con `aprobar=<digest>` | Aplica solo lo rutinario de staging según `harness plan-gate`; lo demás espera la aprobación de una persona (§32 S6) |
 | `release-candidate.yml` | manual, en el repo de infra | Arma `releases/<ambiente>.lock` con lo que está en staging y abre el PR del release hacia `main` |
 | `release-deploy.yml` | push a `main` que cambia `releases/*.lock` | Lanza `cd-prod.yml` de cada repo en orden; si uno falla se detiene y abre el PR de corrección. Sin credenciales de AWS |
-| `nightly.yml` · `weekly.yml` | cron | Suite completa · compatibilidad Podman, mutation, k6, navegadores |
+| `nightly.yml` · `weekly.yml` | cron | Suite completa · compatibilidad Podman, k6, navegadores |
 
 ## Lo que el agente puede y no puede hacer con estos workflows
 - Puede: leer estado y logs (`gh run list`, `gh run view --log-failed`, `gh pr checks`), editar YAML en su rama (con `ask` del hook y token con `workflows: write` solo en el scaffold), abrir PRs.

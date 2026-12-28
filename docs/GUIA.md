@@ -12,7 +12,7 @@
 - **SDD ligero:** propuesta de 1 página o menos, escenarios `SC-*` y contrato OpenAPI. Después vienen los tests en rojo, la implementación y la verificación.
 - **El riesgo lo calcula un script** (`harness triage`):
   - **Bajo:** solo TDD.
-  - **Medio:** propuesta y revisores condicionales.
+  - **Medio:** propuesta, revisores condicionales y mutation testing.
   - **Alto:** threat model, suite completa y mutation testing.
 - **Primero lo determinista, después la IA.** Linters, Semgrep, Spectral y tests corren sin gastar tokens; los revisores IA solo actúan si hay hallazgos.
 - **QA 100 % automatizado.** Nadie prueba a mano: si alguien tiene una duda, se convierte en un escenario nuevo.
@@ -137,7 +137,7 @@ develop ──► feature/PROJ-123-login-otp            (padre, efímera)
 
 **Atajos por tier:**
 - **Tier bajo** (docs, refactor o fix sin contrato ni esquema): un solo agente con TDD, sin propuesta formal ni subagentes. Los pasos 3–4 se reducen a "test en rojo → código → verde".
-- **Tier alto:** sin paralelismo, con el threat model primero. En el PR corre la suite E2E completa y el gate de mutation ≥ 60 %.
+- **Tier alto:** sin paralelismo, con el threat model primero. En el PR corre la suite E2E completa. El gate de mutation ≥ 60 % rige en tier medio y alto.
 
 **Reglas de paralelismo:**
 - Nunca dos subagentes tocan a la vez el contrato, el changelog de Liquibase, los lockfiles ni los workflows.
@@ -185,7 +185,7 @@ Antes del primer despliegue (una vez por proyecto, lo hace una persona): aplicar
 | Test flaky | El agente propone la cuarentena (`@quarantine`, issue, 14 días); tú la apruebas en el PR |
 | E2E rota por un selector | El agente solo puede arreglar el localizador (commit `test(e2e): heal selector`); si cambia una aserción, es un cambio de spec |
 | Un hook bloquea algo legítimo | No lo desactives: regístralo como falso positivo. Si un hook pasa del 20 % de falsos positivos, se ajusta |
-| Mutation bajo el umbral | Faltan aserciones: el `test-writer` las refuerza; no se baja el umbral (lo bloquea `test-integrity`) |
+| Mutation bajo el umbral | Faltan aserciones: el `test-writer` las refuerza desde la lista de `harness mutation report`; el mínimo es del harness y no se baja (ver §21) |
 
 ## 12. Checklist rápido de reglas
 - [ ] Commits en Conventional Commits con `Refs: <TICKET>`.
@@ -488,3 +488,27 @@ Para productos con varios repos: un solo PR, en el repo de infra, aprueba las ve
 
 ### Ensayar en staging
 Pon `rehearsal = true` en el repo de infra (OpenTofu), que deja al rol de staging aceptar `cd-prod.yml`, y lanza `release-candidate.yml` con `-f env=staging`. El recorrido es el mismo, con `releases/staging.lock`, y vuelve a desplegar todo aunque no haya cambios. Apágalo al terminar.
+
+## 21. Mutation testing local (`harness mutation`)
+
+Introduce errores pequeños en las líneas de lógica que cambió el PR y comprueba que alguna prueba falle. Corre en tu máquina, con las pruebas unitarias y de integración, antes del PR a `develop`. No consume minutos de GitHub.
+
+```bash
+harness mutation run --change PROJ-126-crear-pedido      # en feature/PROJ-126-crear-pedido, con el árbol limpio
+git add .harness/evidence && git commit -m "chore: evidencia de mutation" && git push
+harness mutation report --change PROJ-126-crear-pedido   # resumen para el cuerpo del PR
+```
+
+- El merge bot lo exige en los repos con `mutation: required` (primer nivel) en `.harness/client.yaml`, leído de la rama base, y solo en tier medio y alto. Un PR sin líneas de lógica no lo necesita.
+- **Mínimo: 60 %.** Los primeros 5 PRs integrados con evidencia son de calibración: hay que correrlo, pero el puntaje solo avisa. Con menos de 10 errores introducidos, es informativo.
+- Si el código cambia después, hay que repetirlo.
+- Se miden todas las líneas de lógica cambiadas, sin muestras. Un PR grande tarda varios minutos. A los 30 se corta por si quedó colgado; si avanzaba bien, repite con `--max-minutes 60`.
+- Los textos no se miden. Desactivar otros tipos de error no sube el puntaje: cuentan como no detectados.
+- Un error que no cambia el comportamiento se excluye con `// Stryker disable next-line <tipo>: <motivo>`. El motivo se ve en el PR; sin motivo, cuenta como no detectado.
+- Ctrl-C destruye los contenedores y no deja evidencia.
+
+**Adoptarlo en un repo:** la plantilla `nest` lo trae. Para uno que ya existe, sigue `test-strategy/references/configs.md` §4 y activa `mutation: required` cuando una corrida completa funcione.
+
+**Si las pruebas con Testcontainers fallan en local** con `Log stream ended and message "/.*Started.*/"`, el contenedor de limpieza Ryuk no alcanza a Docker: usa `TESTCONTAINERS_RYUK_DISABLED=true`, solo en tu máquina. `task mutation` no usa Testcontainers.
+
+Riesgo aceptado: la evidencia la produce la misma máquina donde trabaja el agente.

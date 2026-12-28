@@ -132,6 +132,10 @@ describe('merge-gate: mutation required', () => {
     const high = await gate(repo({ changes: { 'src/auth/token.guard.ts': "import { createHash } from 'node:crypto';\n" } }), bajo);
     assert.notEqual(high.tier, 'bajo'); assert.equal(high.m.ok, false);
   });
+  test('avisa si hay código fuera de src/, que no se mide', async () => {
+    const res = await gate(repo({ changes: { 'apps/api/x.ts': 'export const a = 1;\n' } }), await hub());
+    assert.equal(res.m.ok, true); assert.match(res.m.detail, /apps\/api\/x\.ts/);
+  });
   test('una ruta que no se puede medir bloquea', async () => {
     const res = await gate(repo({ changes: { 'src/[id].ts': 'export const a = 1;\n' } }), await hub());
     assert.equal(res.m.ok, false); assert.match(res.m.detail, /\[id\]/);

@@ -22,17 +22,21 @@ const read = (p) => readFileSync(join(dest, p), 'utf8');
 
 let n = 0;
 /** Corre scripts/mutation.mjs con un motor de contenedores y un pnpm falsos que anotan sus llamadas. */
-async function go({ up = 'exit 0', stryker = 'exit 0', signal } = {}) {
+const REPORT = 'echo "{}" > "$HARNESS_MUTATION_REPORT"';
+async function go({ up = 'exit 0', stryker = REPORT, alive = 'db minio mailpit', signal } = {}) {
   const dir = join(root, `f${n++}`); mkdirSync(dir);
   const log = join(dir, 'calls');
   const bin = (name, body) => { writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`); chmodSync(join(dir, name), 0o755); };
-  bin('ctr', `echo "ctr $*" >> ${log}\ncase "$*" in *" port db "*) echo 127.0.0.1:1111;; *" port minio "*) echo 127.0.0.1:2222;; *" port mailpit 1025") echo 127.0.0.1:3333;; *" port mailpit 8025") echo 127.0.0.1:4444;; *" up "*) ${up};; esac`);
-  bin('pnpm', `echo "pnpm $*" >> ${log}\nenv | grep ^SHARED_ | sort > ${dir}/env\n${stryker}`);
-  const p = spawn(process.execPath, ['scripts/mutation.mjs'], { cwd: dest, detached: true, stdio: 'ignore',
+  bin('ctr', `echo "ctr $*" >> ${log}\ncase "$*" in *" port db "*) echo 127.0.0.1:1111;; *" port minio "*) echo 127.0.0.1:2222;; *" port mailpit 1025") echo 127.0.0.1:3333;; *" port mailpit 8025") echo 127.0.0.1:4444;; *" ps "*) printf '%s\\n' ${alive};; *" up "*) ${up};; esac`);
+  bin('pnpm', `echo "pnpm $*" >> ${log}\nenv | grep -E '^(SHARED_|MUTATION_)' | sort > ${dir}/env\n${stryker}`);
+  const p = spawn(process.execPath, ['scripts/mutation.mjs'], { cwd: dest, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, CTR: join(dir, 'ctr'), PATH: `${dir}:${process.env.PATH}`, HARNESS_MUTATE: 'src/a.ts:1-2', HARNESS_MUTATION_REPORT: join(dir, 'r.json') } });
+  p.stdout.resume(); p.stderr.resume();
   const done = new Promise((ok) => { p.on('exit', (code) => ok(code)); });
   if (signal) {
     for (let i = 0; i < 100 && !existsSync(join(dir, 'env')); i++) await sleep(50);
+    // Al cerrar la terminal, además, ya no hay dónde escribir.
+    if (signal === 'SIGHUP') { p.stdout.destroy(); p.stderr.destroy(); }
     process.kill(-p.pid, signal);
   }
   const code = await done;
@@ -57,13 +61,18 @@ describe('plantilla nest: mutation', () => {
     assert.deepEqual(c.mutator.excludedMutations, ['StringLiteral']);
     assert.equal(c.jsonReporter.fileName, '/x/r.json');
     assert.equal(c.thresholds.break, null);
+    assert.deepEqual(c.ignorePatterns, ['/reports', '/dist', '/coverage'], 'ancladas: src/reports también se mide');
+    assert.equal(c.jest.enableFindRelatedTests, true);
     assert.ok(c.concurrency >= 1 && c.reporters.includes('json'));
   });
   test('jest.mutation.cjs junta unitarias e integración de jest.config.cjs', () => {
     writeFileSync(join(dest, 'jest.config.cjs'), `const t = { '^.+\\\\.ts$': 'swc' };
-module.exports = { projects: [{ rootDir: 'src', transform: t, testRegex: '.*\\\\.spec\\\\.ts$' }, { rootDir: 'test', transform: t, setupFiles: ['<rootDir>/support/env.ts', './b.ts'], testRegex: 'x' }] };`);
+module.exports = { projects: [{ rootDir: 'src', transform: t, moduleNameMapper: { '^@/(.*)$': '<rootDir>/$1' }, setupFilesAfterEnv: ['<rootDir>/after.ts'], testRegex: '.*\\\\.spec\\\\.ts$' }, { rootDir: 'test', transform: t, setupFiles: ['<rootDir>/support/env.ts', './b.ts'], testRegex: 'x' }] };`);
     const c = createRequire(join(dest, 'x.js'))('./jest.mutation.cjs');
     assert.equal(c.projects, undefined);
+    assert.deepEqual(c.moduleNameMapper, { '^@/(.*)$': '<rootDir>/src/$1' });
+    assert.deepEqual(c.setupFilesAfterEnv, ['<rootDir>/src/after.ts']);
+    assert.deepEqual(c.roots, ['<rootDir>/test'], 'Jest falla si una raíz no existe');
     assert.deepEqual(c.transform, { '^.+\\.ts$': 'swc' });
     assert.deepEqual(c.setupFiles, ['<rootDir>/test/support/env.ts', '<rootDir>/test/b.ts']);
     const hit = (p) => c.testRegex.some((r) => new RegExp(r).test(p));
@@ -81,13 +90,25 @@ module.exports = { projects: [{ rootDir: 'src', transform: t, testRegex: '.*\\\\
     const project = /-p (\S+)/.exec(r.calls[0])[1];
     assert.ok(r.calls.filter((c) => c.startsWith('ctr')).every((c) => c.includes(`-p ${project} `)));
   });
+  test('sin pruebas relacionadas repite con todas: siempre queda un reporte', async () => {
+    const r = await go({ stryker: `[ -n "$MUTATION_ALL_TESTS" ] && ${REPORT}\nexit 0` });
+    assert.equal(r.code, 0); assert.equal(r.calls.filter((c) => c.startsWith('pnpm')).length, 2);
+    const none = await go({ stryker: 'exit 0' });
+    assert.notEqual(none.code, 0); assert.equal(down(none.calls).length, 1);
+  });
+  test('una medición que no vale falla: archivos ignorados o un servicio caído', async () => {
+    const ignored = await go({ stryker: `echo 'WARN ProjectReader Glob pattern "src/r.ts:1-1" did not result in any files.'\n${REPORT}` });
+    assert.notEqual(ignored.code, 0); assert.equal(down(ignored.calls).length, 1);
+    const dead = await go({ alive: 'minio mailpit' });
+    assert.notEqual(dead.code, 0); assert.equal(down(dead.calls).length, 1);
+  });
   test('destruye siempre: Stryker falla, el ambiente no levanta o llega una señal', async () => {
     const bad = await go({ stryker: 'exit 7' });
     assert.equal(bad.code, 7); assert.equal(down(bad.calls).length, 1);
     const noUp = await go({ up: 'exit 3' });
     assert.notEqual(noUp.code, 0); assert.equal(down(noUp.calls).length, 1); assert.ok(!noUp.calls.some((c) => c.startsWith('pnpm')));
-    for (const signal of ['SIGINT', 'SIGTERM']) {
-      const cut = await go({ stryker: 'mkdir .stryker-tmp; exec sleep 30', signal });
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+      const cut = await go({ stryker: 'mkdir .stryker-tmp; trap "echo adios; exit 1" HUP INT TERM; sleep 30 & wait', signal });
       assert.equal(existsSync(join(dest, '.stryker-tmp')), false, signal);
       assert.notEqual(cut.code, 0, signal); assert.equal(down(cut.calls).length, 1, signal);
     }

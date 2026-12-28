@@ -85,7 +85,7 @@ Validador de respuestas contra el contrato: elige una librería que soporte **Op
 
 ## 4. Stryker (mutation)
 
-La plantilla `nest` trae todo: `stryker.config.mjs`, `jest.mutation.cjs` (unitarias e integración en una sola configuración), `compose.mutation.yaml`, `scripts/mutation.mjs` y `test/support/shared-services.ts`. Lo corre `harness mutation run`, que llama a `task mutation` con dos variables: `HARNESS_MUTATE` (rangos `ruta:desde-hasta` separados por coma) y `HARNESS_MUTATION_REPORT` (dónde dejar el reporte JSON estándar). Otro stack solo tiene que cumplir ese contrato.
+La plantilla `nest` trae todo: `stryker.config.mjs`, `jest.mutation.cjs` (unitarias e integración en una sola configuración), `compose.mutation.yaml`, `scripts/mutation.mjs` y `test/support/shared-services.ts`. Lo corre `harness mutation run`, que llama a `task mutation` con dos variables: `HARNESS_MUTATE` (rangos `ruta:desde-hasta` separados por coma) y `HARNESS_MUTATION_REPORT` (dónde dejar el reporte JSON estándar). **Alcance:** hoy el harness solo mide JS/TS bajo `src/` en la raíz del repo; en Java o en un monorepo avisa qué quedó sin medir, pero no bloquea: ahí no actives `mutation: required`.
 
 Para adoptarlo en un repo que ya existe:
 

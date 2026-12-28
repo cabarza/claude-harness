@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { git, resolveBase } from '../lib/git.mjs';
 import { codeHash, mutationEvidencePath, readMutationEvidence, EVIDENCE_DIR } from '../lib/evidence.mjs';
-import { changedRanges, summarize, scoreOf, MAX_MINUTES, MIN_MUTANTS, MIN_SCORE } from '../lib/mutation.mjs';
+import { changedRanges, codeOutsideSrc, summarize, scoreOf, MAX_MINUTES, MIN_MUTANTS, MIN_SCORE } from '../lib/mutation.mjs';
 import { dirty } from './evidence.mjs';
 import { parseCli, UsageError } from './_util.mjs';
 
@@ -27,12 +27,17 @@ escribir el reporte JSON estándar). Puntaje mínimo en tier medio y alto: ${MIN
 
 /** Tiempo para que la tarea destruya su ambiente después de interrumpirla. */
 const GRACE_MS = 30_000;
+/** SIGHUP: cerrar la terminal. La tarea vive en otro grupo de procesos y seguiría sola. */
+const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 
 /** Corre `task mutation` en su propio grupo de procesos. Devuelve {status, stopped: null|'límite'|'interrumpido', error}. */
 async function runTask(root, env, minutes) {
   const grace = Number(env.HARNESS_KILL_GRACE_MS) || GRACE_MS;
   const child = spawn('task', ['mutation'], { cwd: root, env, stdio: 'inherit', detached: true });
   const signal = (s) => { try { process.kill(-child.pid, s); return true; } catch { return false; } };
+  // Si se cierra la terminal, escribir falla: no puede cortar la espera a que la tarea limpie.
+  const ignore = () => {};
+  for (const out of [process.stdout, process.stderr]) out.on('error', ignore);
   let stopped = null;
   let killer;
   const stop = (why) => {
@@ -42,7 +47,7 @@ async function runTask(root, env, minutes) {
     killer = setTimeout(() => signal('SIGKILL'), grace);
   };
   const onSignal = () => stop('interrumpido');
-  process.on('SIGINT', onSignal); process.on('SIGTERM', onSignal);
+  for (const s of SIGNALS) process.on(s, onSignal);
   const timer = setTimeout(() => stop('límite'), minutes * 60_000);
   try {
     const result = await new Promise((ok) => {
@@ -50,11 +55,12 @@ async function runTask(root, env, minutes) {
       child.on('exit', (status) => ok({ status }));
     });
     // La tarea puede terminar antes que el proceso que está destruyendo el ambiente.
-    if (stopped) while (signal(0)) await sleep(100);
+    for (const end = Date.now() + grace + 2000; stopped && signal(0) && Date.now() < end;) await sleep(100);
     return { ...result, stopped };
   } finally {
     clearTimeout(timer); clearTimeout(killer);
-    process.off('SIGINT', onSignal); process.off('SIGTERM', onSignal);
+    for (const s of SIGNALS) process.off(s, onSignal);
+    for (const out of [process.stdout, process.stderr]) out.off('error', ignore);
   }
 }
 
@@ -70,6 +76,8 @@ async function measure(ctx, o, root) {
   if (base === 'HEAD') return fail('no encuentro la rama base (origin/develop): no se puede saber qué cambió el PR.');
   const hash = codeHash(root);
   const ranges = changedRanges({ cwd: root, base });
+  const outside = codeOutsideSrc({ cwd: root, base });
+  if (outside.length) ctx.stderr.write(`harness mutation: aviso: solo se mide JS/TS bajo src/; queda sin medir: ${outside.slice(0, 5).join(', ')}.\n`);
   if (!ranges.length) { ctx.stdout.write('El PR no cambia líneas de lógica: no necesita evidencia de mutation.\n'); return 0; }
 
   const work = mkdtempSync(join(ctx.env.TMPDIR || tmpdir(), 'harness-mutation-'));

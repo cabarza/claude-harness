@@ -503,6 +503,7 @@ harness mutation report --change PROJ-126-crear-pedido   # resumen para el cuerp
 - **Mínimo: 60 %.** Los primeros 5 PRs integrados con evidencia son de calibración: hay que correrlo, pero el puntaje solo avisa. Con menos de 10 errores introducidos, es informativo.
 - Si el código cambia después, hay que repetirlo.
 - Se miden todas las líneas de lógica cambiadas, sin muestras. Un PR grande tarda varios minutos. A los 30 se corta por si quedó colgado; si avanzaba bien, repite con `--max-minutes 60`.
+- Solo se mide JS/TS bajo `src/`. El código fuera de ahí (monorepos) o en Java aparece como aviso y no bloquea.
 - Los textos no se miden. Desactivar otros tipos de error no sube el puntaje: cuentan como no detectados.
 - Un error que no cambia el comportamiento se excluye con `// Stryker disable next-line <tipo>: <motivo>`. El motivo se ve en el PR; sin motivo, cuenta como no detectado.
 - Ctrl-C destruye los contenedores y no deja evidencia.

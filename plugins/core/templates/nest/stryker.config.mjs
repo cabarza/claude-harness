@@ -6,7 +6,7 @@ export default {
   packageManager: 'pnpm',
   plugins: ['@stryker-mutator/jest-runner'],
   testRunner: 'jest',
-  jest: { configFile: 'jest.mutation.cjs', enableFindRelatedTests: true },
+  jest: { configFile: 'jest.mutation.cjs', enableFindRelatedTests: !process.env.MUTATION_ALL_TESTS },
   coverageAnalysis: 'perTest',
   // Excluir otros tipos no mejora el puntaje: el harness los cuenta como no detectados.
   mutator: { excludedMutations: ['StringLiteral'] },
@@ -16,7 +16,8 @@ export default {
   allowEmpty: true,
   tempDirName: '.stryker-tmp',
   cleanTempDir: 'always',
-  ignorePatterns: ['reports', 'dist', 'coverage'],
+  // Ancladas a la raíz: una carpeta src/reports también tiene que medirse.
+  ignorePatterns: ['/reports', '/dist', '/coverage'],
   reporters: ['clear-text', 'json'],
   clearTextReporter: { allowColor: false, logTests: false, reportTests: false },
   jsonReporter: { fileName: process.env.HARNESS_MUTATION_REPORT ?? 'reports/mutation.json' },

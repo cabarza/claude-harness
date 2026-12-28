@@ -23,7 +23,7 @@ function env(script) {
   return { dir, env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, TMPDIR: join(dir, 'tmp'), HARNESS_KILL_GRACE_MS: '500' } };
 }
 const mutant = (status, line = 2, extra = {}) => ({ status, mutatorName: 'BooleanLiteral', location: { start: { line } }, ...extra });
-const writes = (mutants) => `cat > "$HARNESS_MUTATION_REPORT" <<'JSON'\n${JSON.stringify({ files: { 'src/a.ts': { mutants } } })}\nJSON`;
+const writes = (mutants) => `cat > "$HARNESS_MUTATION_REPORT" <<'JSON'\n${JSON.stringify({ files: { 'src/a.ts': { source: '// Stryker disable next-line BooleanLiteral: equivalente a | b', mutants } } })}\nJSON`;
 const LOW = Array.from({ length: 12 }, (_, i) => mutant(i % 2 ? 'Survived' : 'Killed', 3));
 
 function repo({ change = { 'src/a.ts': 'a\nb\nc\n' }, branch = `feature/${ID}` } = {}) {
@@ -61,6 +61,10 @@ describe('harness mutation run', () => {
     assert.equal(res.code, 0); assert.match(res.out, /no necesita evidencia/); assert.equal(res.calls, '');
     assert.equal(existsSync(evidence(r)), false);
   });
+  test('avisa si cambió código fuera de src/, que no se mide', async () => {
+    const res = await go(repo({ change: { 'apps/api/src/x.ts': 'x\n' } }), writes(LOW));
+    assert.equal(res.code, 0); assert.match(res.err, /apps\/api\/src\/x\.ts/);
+  });
   test('la evidencia es del código commiteado y de la rama del change', async () => {
     const r = repo();
     r.write('src/a.ts', 'z\n');
@@ -74,6 +78,7 @@ describe('harness mutation run', () => {
       falla: [`${writes(LOW)}\nexit 1`, /task mutation/],
       'sin reporte': ['true', /reporte/],
       cortado: ['printf \'{"files":{\' > "$HARNESS_MUTATION_REPORT"', /reporte/],
+      'otras líneas': [writes([mutant('Killed', 9)]), /src\/a\.ts:9/],
       incompleto: [writes([mutant('Pending')]), /incompleto/],
       'deja archivos': [`${writes(LOW)}\necho x > basura.txt`, /basura\.txt/],
       'commitea a mitad de camino': [`${writes(LOW)}\necho x > otro.txt && git add -A && git commit -qm x`, /cambió/],
@@ -104,13 +109,14 @@ describe('harness mutation run', () => {
     await sleep(200);
     for (const pid of readFileSync(pids, 'utf8').trim().split(' ')) assert.throws(() => process.kill(Number(pid), 0), /ESRCH/, pid);
   });
-  test('Ctrl-C llega a la tarea y no escribe evidencia', async () => {
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) test(`${signal} llega a la tarea y no escribe evidencia`, async () => {
     const r = repo();
+    for (const f of ['int', 'listo']) rmSync(join(root, f), { force: true });
     const e = env(`trap 'echo si > ${root}/int; exit 130' INT\ntouch ${root}/listo\nsleep 60 &\nwait`);
     const bin = join(import.meta.dirname, '../../plugins/core/bin/harness.mjs');
     const p = spawn(process.execPath, [bin, 'mutation', 'run', '--change', ID], { cwd: r.dir, env: e.env, stdio: 'ignore' });
     for (let i = 0; i < 100 && !existsSync(join(root, 'listo')); i++) await sleep(50);
-    p.kill('SIGINT');
+    p.kill(signal);
     const code = await new Promise((ok) => { p.on('exit', ok); });
     assert.equal(code, 1);
     assert.equal(existsSync(join(root, 'int')), true);
@@ -133,7 +139,7 @@ describe('harness mutation report', () => {
   test('puntaje, no detectados, excluidos con motivo y archivos sin mutantes; vencida → 1', async () => {
     const r = repo({ change: { 'src/a.ts': 'a\nb\nc\n', 'src/tipos.ts': 'export type A = 1;\n' } });
     assert.equal((await go(r, '', ['report', '--change', ID])).code, 1);
-    await go(r, writes([...LOW, mutant('Ignored', 5, { statusReason: 'equivalente a | b' })]));
+    await go(r, writes([...LOW, mutant('Ignored', 3, { statusReason: 'equivalente a | b' })]));
     r.commit();
     const res = await go(r, '', ['report', '--change', ID]);
     assert.equal(res.code, 0, res.err);

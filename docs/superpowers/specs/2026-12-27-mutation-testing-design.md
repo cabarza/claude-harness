@@ -20,6 +20,7 @@ líneas que cambió el PR (cada uno es un «mutante») y mira si alguna prueba f
 
 - Correrlo en la CI, en hooks o en los PR hijos.
 - El front, la web y Java. El comando no depende del stack, pero esta entrega solo prepara la plantilla `nest`.
+- Código fuera de `src/` (monorepos) u otros lenguajes: el harness avisa qué quedó sin medir, pero no bloquea.
 - La corrida semanal completa y el ratchet en `develop`. Con el gate en ambos tiers el ratchet aporta poco, y la
   corrida completa del back con integración no está medida.
 
@@ -32,6 +33,7 @@ líneas que cambió el PR (cada uno es un «mutante») y mira si alguna prueba f
 | El mismo PR sin cambios de textos, 16 procesos | 326 | 81 % | 5 min 36 s |
 
 - Las unitarias solas no sirven: la lógica principal se prueba con las de integración.
+- Con el comando definitivo, 11 procesos y la máquina ocupada con otras tareas, el mismo PR dio 80 % en 9 min 35 s.
 - Con una base compartida, 56 de los 59 archivos de pruebas corren en 5 s. Quedaron fuera los de MinIO, Mailpit y
   drift de Prisma.
 - Los mutantes que terminan por tiempo agotado cuentan como detectados y subieron de 7 a 15 con más procesos: una
@@ -117,8 +119,7 @@ le muestra la lista a la persona. No se baja el umbral ni se excluyen mutantes p
   fijado en 10.2.0. La 10.3.0 se publicó hoy.
 - Una sola base por corrida, con las migraciones reales aplicadas una vez como plantilla. Cada archivo de pruebas crea su
   propia base desde esa plantilla y la borra al terminar, así no comparten datos.
-- MinIO y Mailpit también se levantan una vez, para que el código de archivos y correos se mida con sus pruebas. Esto
-  todavía no está probado.
+- MinIO y Mailpit también se levantan una vez, para que el código de archivos y correos se mida con sus pruebas.
 - La prueba de drift de Prisma queda fuera: compara el esquema, no ejercita la lógica.
 - La mitad de los núcleos por defecto, para no inflar los tiempos agotados.
 - Todo se destruye al terminar, también con Ctrl-C.

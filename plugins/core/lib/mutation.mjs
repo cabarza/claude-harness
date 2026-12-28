@@ -22,7 +22,7 @@ export const isLogic = (path) => /^src\/.+\.[cm]?[jt]sx?$/.test(path)
 /** Rangos `ruta:desde-hasta` de las líneas de lógica agregadas o modificadas en HEAD desde que salió de `base`. */
 export function changedRanges({ cwd, base }) {
   // Opciones explícitas: la configuración de git de cada máquina no puede cambiar el resultado.
-  const diff = git(['-c', 'core.quotePath=false', '-c', 'diff.interHunkContext=0', 'diff', '-U0', '-M', '--no-color', '--no-ext-diff', '--no-textconv',
+  const diff = git(['-c', 'core.quotePath=false', '-c', 'diff.interHunkContext=0', 'diff', '-U0', '-M50%', '-l20000', '--text', '--indent-heuristic', '--no-color', '--no-ext-diff', '--no-textconv',
     '--src-prefix=a/', '--dst-prefix=b/', '--diff-algorithm=myers', '--merge-base', base, 'HEAD', '--', 'src/'], { cwd });
   const ranges = [];
   let path = null;
@@ -46,12 +46,26 @@ export function changedRanges({ cwd, base }) {
   return ranges.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.from - b.from)).map((r) => `${r.path}:${r.from}-${r.to}`);
 }
 
+/** Código que cambió fuera de src/ (monorepos) o en otro lenguaje: esta medición no lo ve y hay que decirlo. */
+export function codeOutsideSrc({ cwd, base }) {
+  const files = git(['diff', '--name-only', '-z', '--no-renames', '--diff-filter=d', '--merge-base', base, 'HEAD'], { cwd }).split('\0');
+  return files.filter((f) => /\.([cm]?[jt]sx?|java|kt)$/.test(f) && !/\.d\.[cm]?ts$/.test(f) && !/\.config\.[^/]+$/.test(f) && !isTest(f)
+    && !(f.startsWith('src/') && !/\.(java|kt)$/.test(f)));
+}
+
 export const rangeFile = (range) => range.slice(0, range.lastIndexOf(':'));
 
 /** Puntaje entero hacia abajo (59,9 no es 60); null si no hay nada que medir. */
 export const scoreOf = ({ detected, total }) => (total ? Math.floor((detected * 100) / total) : null);
 
-const EXCLUDED_RE = /^Ignored because of excluded mutation "([^"]+)"$/;
+/**
+ * ¿El motivo está escrito en un comentario del código? El reporte no distingue ese caso de una exclusión por
+ * configuración (`ignoreStatic`, plugins), que no debe mejorar el puntaje.
+ */
+const writtenReason = (source, reason) => String(source ?? '').split('\n').some((l) => {
+  const why = /Stryker disable(?: next-line)? [a-zA-Z, ]+:(.+)$/.exec(l)?.[1];
+  return why !== undefined && why.replace(/\*\/.*$/, '').trim() === reason;
+});
 
 /** Resume el reporte. Excluir mutantes no mejora el puntaje, salvo los textos y los que traen un motivo escrito. */
 export function summarize(report, ranges) {
@@ -60,11 +74,17 @@ export function summarize(report, ranges) {
   const undetected = [];
   const excused = [];
   const measured = new Set();
-  for (const [file, { mutants } = {}] of Object.entries(report.files)) {
+  const lines = new Map();
+  for (const r of ranges) {
+    const [from, to] = r.slice(r.lastIndexOf(':') + 1).split('-').map(Number);
+    lines.set(rangeFile(r), [...(lines.get(rangeFile(r)) ?? []), [from, to]]);
+  }
+  for (const [file, { mutants, source } = {}] of Object.entries(report.files)) {
     if (!Array.isArray(mutants)) throw new Error(`el reporte de mutation no trae los mutantes de ${file}.`);
     if (mutants.length) measured.add(file);
     for (const m of mutants) {
       const at = { file, line: m.location?.start?.line ?? null, mutator: m.mutatorName };
+      if (!lines.get(file)?.some(([from, to]) => at.line >= from && at.line <= to)) throw new Error(`el reporte de mutation trae mutantes que no se pidieron (${file}:${at.line}): \`task mutation\` debe medir solo HARNESS_MUTATE.`);
       const reason = (m.statusReason ?? '').trim();
       const miss = (why) => { s.total += 1; undetected.push(why ? { ...at, reason: why } : at); };
       if (m.status === 'Killed') { s.total += 1; s.detected += 1; }
@@ -73,11 +93,10 @@ export function summarize(report, ranges) {
       else if (m.status === 'NoCoverage') { s.noCoverage += 1; miss('sin cobertura'); }
       else if (m.status === 'CompileError' || m.status === 'RuntimeError') s.invalid += 1;
       else if (m.status === 'Ignored') {
-        const type = EXCLUDED_RE.exec(reason)?.[1];
-        if (type === 'StringLiteral') continue;
-        if (type) miss('excluido por configuración');
+        if (m.mutatorName === 'StringLiteral') continue;
+        if (writtenReason(source, reason)) excused.push({ ...at, reason });
         else if (!reason || reason === 'Ignored using a comment') miss('excluido sin motivo');
-        else excused.push({ ...at, reason });
+        else miss('excluido por configuración');
       } else throw new Error(`el reporte de mutation está incompleto: mutante en estado ${m.status} en ${file}.`);
     }
   }

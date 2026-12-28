@@ -8,7 +8,7 @@ import { parseCli, UsageError, writeJson, matchGlob } from './_util.mjs';
 import { planRows, expandScenarios, ticketKey } from '../lib/plan.mjs';
 import { infraRisks } from '../lib/infra-merge.mjs';
 import { codeHash, readEvidence, readE2eEvidence, readMutationEvidence, isEvidence } from '../lib/evidence.mjs';
-import { changedRanges, calibrationCount, scoreOf, CALIBRATION, MIN_MUTANTS, MIN_SCORE } from '../lib/mutation.mjs';
+import { changedRanges, codeOutsideSrc, calibrationCount, scoreOf, CALIBRATION, MIN_MUTANTS, MIN_SCORE } from '../lib/mutation.mjs';
 
 export { planRows, expandScenarios, ticketKey };
 import { run as runIntent } from './intent.mjs';
@@ -135,8 +135,9 @@ function judgeMutation(cwd, base, id, tier) {
   if (tier === 'bajo') return yes('No se exige en tier bajo.');
   if (base === 'HEAD') return no('No encuentro la rama base: no se puede saber qué líneas cambió el PR.');
   let ranges;
-  try { ranges = changedRanges({ cwd, base }); } catch (e) { return no(`No se pudieron calcular las líneas cambiadas: ${e.message}`); }
-  if (!ranges.length) return yes('El PR no cambia líneas de lógica.');
+  let outside;
+  try { ranges = changedRanges({ cwd, base }); outside = codeOutsideSrc({ cwd, base }); } catch (e) { return no(`No se pudieron calcular las líneas cambiadas: ${e.message}`); }
+  if (!ranges.length) return yes(`El PR no cambia líneas de lógica en src/.${outside.length ? ` Sin medir: ${outside.slice(0, 5).join(', ')}.` : ''}`);
   const e = readMutationEvidence(cwd, id);
   if (!e) return no('Falta la evidencia de mutation, o no se puede leer (`harness mutation run`).');
   if (e.hash !== codeHash(cwd)) return no('El código cambió después de la medición: repite `harness mutation run`.');

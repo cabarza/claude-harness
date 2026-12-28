@@ -3,6 +3,7 @@ dist/
 build/
 coverage/
 reports/
+.stryker-tmp/
 .turbo/
 *.log
 .DS_Store

@@ -3,7 +3,8 @@ import { execFileSync } from 'node:child_process';
 
 export function git(args, { cwd, allowFail = false } = {}) {
   try {
-    return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    // El límite por defecto (1 MB) haría pasar un diff grande por vacío en quien usa allowFail.
+    return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 });
   } catch (err) {
     if (allowFail) return null;
     throw err;

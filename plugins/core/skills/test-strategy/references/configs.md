@@ -85,21 +85,19 @@ Validador de respuestas contra el contrato: elige una librería que soporte **Op
 
 ## 4. Stryker (mutation)
 
-```js
-// stryker.config.mjs
-export default {
-  packageManager: 'pnpm',
-  testRunner: 'jest',                        // 'vitest' en web
-  mutate: ['src/**/*.ts', '!src/**/*.spec.ts', '!src/**/generated/**'],
-  incremental: true,                         // reutiliza resultados previos (archivo de incremental en caché de CI)
-  thresholds: { high: 80, low: 60, break: 60 },   // break = gate de tier alto (§19)
-  reporters: ['clear-text', 'html', 'json'],
-};
-```
+La plantilla `nest` trae todo: `stryker.config.mjs`, `jest.mutation.cjs` (unitarias e integración en una sola configuración), `compose.mutation.yaml`, `scripts/mutation.mjs` y `test/support/shared-services.ts`. Lo corre `harness mutation run`, que llama a `task mutation` con dos variables: `HARNESS_MUTATE` (rangos `ruta:desde-hasta` separados por coma) y `HARNESS_MUTATION_REPORT` (dónde dejar el reporte JSON estándar). **Alcance:** hoy el harness solo mide JS/TS bajo `src/` en la raíz del repo; en Java o en un monorepo avisa qué quedó sin medir, pero no bloquea: ahí no actives `mutation: required`.
 
-- En el PR se limita a la lógica cambiada pasando `--mutate` con los archivos del diff; el job tiene timeout de 5 min.
-- Tier medio: se ejecuta sin `break` (solo reporte). Primeros 5 PRs: solo aviso.
-- `thresholds` no se baja: lo bloquean el hook y `harness test-integrity`.
+Para adoptarlo en un repo que ya existe:
+
+1. Copia esos archivos, la tarea `mutation` del `Taskfile.yml` y `.stryker-tmp/` en `.gitignore`. Fija `@stryker-mutator/core` y `@stryker-mutator/jest-runner` en la misma versión exacta.
+2. En los helpers de pruebas, usa primero `sharedDatabase()`, `sharedMinio()` y `sharedMailpit()`; si devuelven `null`, Testcontainers como siempre.
+3. Datos únicos por prueba: cientos de copias corren a la vez contra los mismos servicios. Nada de buckets ni correos fijos.
+4. Excluye en `testPathIgnorePatterns` lo que no ejercita lógica (p. ej. comparar el esquema).
+5. Cuando una corrida completa funcione, agrega `mutation: required` a `.harness/client.yaml`.
+
+- Las constantes de nivel de módulo obligan a correr todas las pruebas por cada error introducido: un cambio chico ahí puede tardar minutos.
+- No subas `concurrency`: con la máquina saturada hay más tiempos agotados, que cuentan como detectados.
+- El mínimo lo aplica `harness merge-gate`; por eso `thresholds.break` es `null`.
 
 ## 5. Factories con semilla fija
 

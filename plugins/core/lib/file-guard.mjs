@@ -9,7 +9,7 @@ import {
 import { combine } from './bash-guard.mjs';
 
 const WRITE_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit']);
-const READ_TOOLS = new Set(['Read', 'Grep', 'Glob', 'NotebookRead']);
+export const READ_TOOLS = new Set(['Read', 'Grep', 'Glob', 'NotebookRead']);
 
 export function targetPath(toolName, toolInput = {}) {
   if (toolName === 'NotebookEdit' || toolName === 'NotebookRead') return toolInput.notebook_path;
@@ -89,7 +89,7 @@ export function evaluateFileTool(toolName, toolInput, ctx = {}) {
   if (READ_TOOLS.has(toolName) || !WRITE_TOOLS.has(toolName)) return combine(findings);
 
   if (/(^|\/)\.harness\/evidence\//.test(abs)) {
-    return combine([{ decision: 'deny', reason: 'La evidencia de verificación solo la escriben `harness evidence run` y `harness e2e run`.' }]);
+    return combine([{ decision: 'deny', reason: 'La evidencia de verificación solo la escriben `harness evidence run`, `harness e2e run` y `harness mutation run`.' }]);
   }
   const change = proposedChange(toolName, toolInput, abs);
   const prot = protectedFileReason(abs);

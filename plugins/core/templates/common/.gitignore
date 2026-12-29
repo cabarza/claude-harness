@@ -3,6 +3,7 @@ dist/
 build/
 coverage/
 reports/
+.stryker-tmp/
 .turbo/
 *.log
 .DS_Store
@@ -22,4 +23,6 @@ deploy/out/
 *.tfstate.*
 *.tfvars
 tfplan
+# Lo crea `harness tofu-test`; el lock que cuenta es el de providers/
+infra/tofu/modules/**/.terraform.lock.hcl
 .hub/

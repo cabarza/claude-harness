@@ -47,9 +47,18 @@ function mergeFile(file, incoming) {
   return all;
 }
 
-export function mergeLedger(dir, { usage, waits }) {
+export function mergeLedger(dir, { usage, waits, blocks = [] }) {
   ensure(dir);
-  return { usage: mergeFile(join(dir, 'usage.jsonl'), usage), waits: mergeFile(join(dir, 'waits.jsonl'), waits) };
+  return { usage: mergeFile(join(dir, 'usage.jsonl'), usage), waits: mergeFile(join(dir, 'waits.jsonl'), waits), blocks: mergeFile(join(dir, 'blocks.jsonl'), blocks) };
+}
+
+/** Veredicto de una persona sobre un bloqueo: 'falso' (no debió bloquear) o 'correcto'. */
+export function markBlocks(dir, ids, verdict) {
+  const file = join(dir, 'blocks.jsonl');
+  const known = new Map(readRows(file).map((r) => [r.id, r]));
+  const unknown = ids.filter((id) => !known.has(id));
+  if (unknown.length) throw new UsageError(`Bloqueo desconocido: ${unknown.join(', ')}. Mira los ids con \`harness metrics blocks\`.`);
+  mergeFile(file, ids.map((id) => ({ ...known.get(id), verdict })));
 }
 
 export function addEscape(dir, { kind, note, change = null }) {
@@ -62,3 +71,22 @@ export function addEscape(dir, { kind, note, change = null }) {
 }
 
 export const readEscapes = (dir) => readRows(join(dir, 'escapes.jsonl'));
+
+const phaseFile = (dir) => join(dir, 'phase.json');
+
+export function readPhase(dir) {
+  try { return JSON.parse(readFileSync(phaseFile(dir), 'utf8')); } catch (err) {
+    if (err.code === 'ENOENT') return null;
+    throw new UsageError(`No se puede leer ${phaseFile(dir)}: ${err.message}`);
+  }
+}
+
+/** Inicio y línea base de la fase. Reemplazarla cambia con qué se compara: exige `force`. */
+export function savePhase(dir, phase, { force = false } = {}) {
+  ensure(dir);
+  const prev = force ? null : readPhase(dir);
+  if (prev) throw new UsageError(`Ya hay una fase iniciada (${prev.name}, desde ${prev.since}); usa --force para reemplazarla.`);
+  const tmp = `${phaseFile(dir)}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(phase, null, 1)}\n`, { mode: 0o600 });
+  renameSync(tmp, phaseFile(dir));
+}

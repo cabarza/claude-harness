@@ -1,0 +1,29 @@
+# Servicios compartidos por una corrida de mutation testing (`task mutation`). Todo es efímero y sintético.
+# Puertos libres elegidos por el motor y solo en 127.0.0.1: dos corridas no chocan.
+services:
+  db:
+    image: docker.io/library/postgres:17-alpine
+    command: ["postgres", "-c", "fsync=off", "-c", "max_connections=400"]
+    environment: { POSTGRES_DB: plantilla, POSTGRES_USER: app, POSTGRES_PASSWORD: mutation-only }
+    tmpfs: ["/var/lib/postgresql/data"]
+    ports: ["127.0.0.1::5432"]
+    # Por TCP: el servidor temporal de la inicialización solo escucha en el socket.
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U app -d plantilla"], interval: 1s, retries: 60 }
+  migrate:
+    image: ${LIQUIBASE_IMAGE:-@@LIQUIBASE_IMAGE@@}
+    profiles: ["migrate"]
+    command: ["--url=jdbc:postgresql://db:5432/plantilla", "--username=app", "--password=mutation-only", "update"]
+  minio:
+    image: cgr.dev/chainguard/minio@sha256:3eca1c5c75b305c0e37c68409620bfce0b3535927ff0fd948992b238e9edc7c1
+    command: ["server", "/data"]
+    environment: { MINIO_ROOT_USER: minio-test-user, MINIO_ROOT_PASSWORD: minio-test-password }
+    ports: ["127.0.0.1::9000"]
+    healthcheck:
+      # La imagen no trae curl ni mc: GET /minio/health/live con /dev/tcp de bash.
+      test: ["CMD", "/bin/bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /minio/health/live HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && read -r l <&3 && [[ $$l == *200* ]]"]
+      interval: 1s
+      retries: 60
+  mailpit:
+    image: docker.io/axllent/mailpit:v1.21.8
+    ports: ["127.0.0.1::1025", "127.0.0.1::8025"]
+    healthcheck: { test: ["CMD", "/mailpit", "readyz"], interval: 1s, retries: 60 }

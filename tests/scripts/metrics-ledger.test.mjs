@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, statSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ledgerDir, mergeLedger, addEscape, readEscapes } from '../../plugins/core/lib/metrics/ledger.mjs';
+import { ledgerDir, mergeLedger, addEscape, readEscapes, markBlocks, savePhase, readPhase } from '../../plugins/core/lib/metrics/ledger.mjs';
 
 let base, dir;
 beforeEach(() => { base = mkdtempSync(join(tmpdir(), 'ledger-')); dir = ledgerDir({ CLAUDE_CONFIG_DIR: base }, 'acme'); });
@@ -37,4 +37,29 @@ test('escapes', () => {
   assert.equal(readEscapes(dir)[0].kind, 'pii');
   assert.throws(() => addEscape(dir, { kind: 'otro', note: 'n' }), /secreto\|pii/);
   assert.throws(() => addEscape(dir, { kind: 'pii', note: ' ' }), /--note/);
+});
+
+const b = (id) => ({ id, session: 's', ts: '2026-01-01T00:00:00Z', tool: 'Read', rule: 'Ruta fuera', change: null });
+test('bloqueos: el veredicto sobrevive a una nueva lectura', () => {
+  assert.equal(mergeLedger(dir, { usage: [], waits: [], blocks: [b('t1'), b('t2')] }).blocks.length, 2);
+  markBlocks(dir, ['t1'], 'falso');
+  const { blocks } = mergeLedger(dir, { usage: [], waits: [], blocks: [b('t1')] });
+  assert.deepEqual(blocks.map((x) => [x.id, x.verdict]), [['t1', 'falso'], ['t2', undefined]]);
+  assert.equal(statSync(join(dir, 'blocks.jsonl')).mode & 0o777, 0o600);
+});
+test('marcar un id desconocido no marca ninguno', () => {
+  mergeLedger(dir, { usage: [], waits: [], blocks: [b('t1')] });
+  assert.throws(() => markBlocks(dir, ['t1', 'nada'], 'falso'), /nada/);
+  assert.equal(mergeLedger(dir, { usage: [], waits: [], blocks: [] }).blocks[0].verdict, undefined);
+});
+
+test('la fase se guarda una vez; reemplazarla exige --force', () => {
+  assert.equal(readPhase(dir), null);
+  const phase = { name: '2', since: '2026-01-01', baseline: { tokens: 100, greenMs: null } };
+  savePhase(dir, phase, {});
+  assert.throws(() => savePhase(dir, { ...phase, name: '3' }, {}), /--force/);
+  assert.deepEqual(readPhase(dir), phase);
+  savePhase(dir, { ...phase, name: '3' }, { force: true });
+  assert.equal(readPhase(dir).name, '3');
+  assert.equal(statSync(join(dir, 'phase.json')).mode & 0o777, 0o600);
 });

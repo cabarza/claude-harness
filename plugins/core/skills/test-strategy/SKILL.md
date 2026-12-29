@@ -39,11 +39,11 @@ QA 100 % automático (§19): cada escenario `SC-*` tiene al menos un test **no t
    | pre-commit / commit-msg (lefthook) | lint del staged y commitlint; rápido, sin suites |
    | pre-push (lefthook) | `task verify:changed`: lint, typecheck, tests cambiados y `harness test-integrity` (también lo corre SubagentStop) |
    | PR tier bajo | unit, diff-coverage ≥ 80 %, `spec-coverage`, `test-integrity` |
-   | PR tier medio | + integración, validador OpenAPI, Schemathesis, E2E de los SC afectados + smoke, axe, Maestro si toca móvil, reporte de mutation |
-   | PR tier alto | + E2E completa con sharding, **mutation ≥ 60 %**, ZAP baseline |
-   | `develop` / nightly | suite completa, ratchet de mutation |
+   | PR tier medio | + integración, validador OpenAPI, Schemathesis, E2E de los SC afectados + smoke, axe, Maestro si toca móvil, **mutation ≥ 60 %** (evidencia local) |
+   | PR tier alto | + E2E completa con sharding, ZAP baseline |
+   | `develop` / nightly | suite completa |
    | tag de release | `task release:verify` sobre el digest final (`cd-staging.yml`); el tag de release en el registry es la evidencia |
-9. **Mutation testing con Stryker**, incremental sobre lo cambiado y con tope de 5 min: gate `break: 60` en tier alto; en tier medio solo reporte + ratchet en `develop`; los primeros 5 PRs calibran y solo avisan. Bajar `thresholds` lo bloquea el hook (`stryker.config.*` es config de umbral).
+9. **Mutation testing local:** `harness mutation run --change <id>` en la rama padre introduce errores en las líneas de lógica que cambió el PR y mira si alguna prueba (unitaria o de integración) falla. Mínimo 60 % en tier medio y alto; los primeros 5 PRs solo avisan. Se exige con `mutation: required` en `.harness/client.yaml`. Si el puntaje es bajo, faltan aserciones: refuerza las pruebas desde la lista de no detectados. No excluyas mutantes para llegar; si uno de verdad no cambia el comportamiento, `// Stryker disable next-line <tipo>: <motivo>` (sin motivo cuenta como no detectado, y los motivos se ven en el PR).
 10. **Flaky:** Playwright `retries: 1` + `failOnFlakyTests: true` (detecta, no deja pasar). Cuarentena por PR que mergea una persona: tag `@quarantine`, issue enlazado y caducidad de 14 días; presupuesto 2 % de la suite o 5 tests; si caduca, la CI falla. Nunca reintentar para "hacerlo pasar" ni `sleep`.
 11. **Datos sintéticos:** factories con semilla fija (faker-js); cada test crea sus datos vía API o factory. Seeds de E2E solo en `changelog/seeds/e2e/*.sql` con `context:e2e`, que el changelog maestro de prod **no incluye**; `task db:update` sin `--contexts` falla. Nunca datos reales.
 12. **No trivial:** cada test afirma el THEN observable (estado, respuesta, texto), no solo "no lanza". Sin mocks del sistema bajo prueba; MSW/WireMock solo para fronteras externas.
@@ -84,7 +84,7 @@ describe('POST /v1/budgets (createBudget)', () => {
 - [ ] Tests en rojo commiteados por `test-writer` y fijados con `harness lock-tests` (tier medio/alto).
 - [ ] `harness test-integrity` en verde; sin `.only`, `.skip` sin issue ni umbrales rebajados.
 - [ ] Integración contra Postgres real (Testcontainers) con esquema de Liquibase, nunca `prisma migrate`.
-- [ ] Mutation: reporte en medio, ≥ 60 % en alto.
+- [ ] Mutation ≥ 60 % en tier medio y alto, sin exclusiones para llegar.
 - [ ] Datos sintéticos con semilla fija; seeds E2E solo en `changelog/seeds/e2e/*.sql` (`context:e2e`).
 - [ ] Sin `sleep`/timeouts arbitrarios; flaky en cuarentena con issue y caducidad.
 

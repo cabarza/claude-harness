@@ -26,8 +26,10 @@ const COMMANDS = {
   'plan-gate': 'plan-gate.mjs',
   evidence: 'evidence.mjs',
   e2e: 'e2e.mjs',
+  mutation: 'mutation.mjs',
   metrics: 'metrics.mjs',
   promote: 'promote.mjs',
+  'tofu-test': 'tofu-test.mjs',
 };
 
 function usage() {

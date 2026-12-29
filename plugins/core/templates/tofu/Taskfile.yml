@@ -11,7 +11,7 @@ vars:
 tasks:
   lint:
     cmds:
-      - pnpm exec markdownlint-cli2 "**/*.md" "#node_modules" "#.claude" "#.terraform"
+      - pnpm exec markdownlint-cli2 "**/*.md" "#node_modules" "#.claude" "#**/.terraform" "#.harness-cli"
   fmt:
     desc: Formatea los .tf
     cmds:
@@ -22,6 +22,10 @@ tasks:
       - '{{.TOFU}} fmt -check -recursive infra/tofu'
       - '{{.TOFU}} -chdir={{.TF_DIR}} init -backend=false -input=false'
       - '{{.TOFU}} -chdir={{.TF_DIR}} validate'
+  test:
+    desc: tofu test por módulo (proveedores simulados); deja el JUnit que lee el merge bot en reports/
+    cmds:
+      - 'if command -v harness >/dev/null 2>&1; then harness tofu-test --tofu "{{.TOFU}}"; elif [ -n "$CI" ]; then echo "CI sin el CLI harness: las pruebas de los módulos son obligatorias"; exit 1; else echo "harness no instalado: se omiten las pruebas de los módulos"; fi'
   infra:plan:
     desc: Plan contra la cuenta (credenciales de quien lo corre o del rol de plan en la CI)
     cmds:
@@ -35,6 +39,7 @@ tasks:
     cmds:
       - task: lint
       - task: validate
+      - task: test
   verify:changed:
     cmds:
       - task: verify

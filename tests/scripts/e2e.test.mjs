@@ -66,6 +66,7 @@ describe('harness e2e run', () => {
     const ev = evidence(rs.app.dir);
     assert.deepEqual(ev.repos, { 'p-back': codeHash(rs.api.dir), 'p-front': codeHash(rs.app.dir), 'p-liquibase': codeHash(rs.schema.dir) });
     assert.deepEqual(ev.cases, [{ name: 'SC-X-1-1 registro', status: 'passed', seconds: 2.5 }]);
+    assert.ok(Number.isInteger(ev.seconds) && ev.seconds >= 0, 'duración total de la corrida');
     assert.deepEqual(evidence(rs.api.dir), ev);
     assert.equal(evidence(rs.schema.dir), null);
     const lines = res.log.split('\n');

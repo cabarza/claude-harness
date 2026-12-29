@@ -2,6 +2,17 @@
 const LIMIT = 1000;
 const DEPLOY_WORKFLOW = /deploy|^cd-|web|staging/i;
 
+const OFF = /^aws: .*An error occurred \(InvalidInstanceId\) when calling the SendCommand operation|^An error occurred \(InvalidInstanceId\) when calling the SendCommand operation/;
+
+/** ¿Lo primero que hizo el despliegue fue chocar con el servidor apagado? Si antes corrió o falló algo, no se descarta. */
+function serverOff(log) {
+  const lines = String(log).split('\n').map((l) => l.replace(/^\uFEFF?\d{4}-\d\d-\d\dT[\d:.]+Z ?/, '').trim());
+  const at = lines.findIndex((l) => OFF.test(l));
+  if (at < 0 || lines.slice(0, at).some((l) => l.startsWith('##[error]'))) return false;
+  const start = lines.lastIndexOf('##[endgroup]', at);
+  return start >= 0 && lines.slice(start + 1, at).every((l) => !l);
+}
+
 export function changeOfBranch(branch, key) {
   const m = new RegExp(`^feature/(${key}-\\d+)(?![0-9A-Za-z])(.*)$`).exec(branch ?? '');
   if (!m) return null;
@@ -11,6 +22,7 @@ export function changeOfBranch(branch, key) {
 
 export function collectRepo(gh, slug, { key, role, intent = role === 'specs' }) {
   const errors = [];
+  const notes = []; // no impiden calcular: se muestran como aviso
   const call = (args) => {
     const r = gh(args);
     if (r.status === 0) return r.stdout;
@@ -54,6 +66,15 @@ export function collectRepo(gh, slug, { key, role, intent = role === 'specs' }) 
     });
   }
 
+  /** Por qué un job fallido no llegó al servidor; null si llegó o si no se puede saber. */
+  const missed = (job) => {
+    if (!job.runner_id && !job.steps?.length) return 'no-iniciado';
+    const r = gh(['api', `repos/${slug}/actions/jobs/${job.id}/logs`]);
+    if (r.status === 0) return serverOff(r.stdout) ? 'servidor-apagado' : null;
+    notes.push(`no se pudo leer el log del despliegue ${job.id}; cuenta como falla (${String(r.stderr || r.error?.message || r.status).trim().split('\n')[0]}).`);
+    return null;
+  };
+
   const ci = [];
   const deploys = [];
   // Por la API REST: `gh run list --json` no expone `attempt` en todas las versiones.
@@ -70,12 +91,22 @@ export function collectRepo(gh, slug, { key, role, intent = role === 'specs' }) 
     }
     if (!DEPLOY_WORKFLOW.test(run.workflowName) || run.conclusion === 'skipped' || run.event === 'pull_request') continue;
     const wholeRun = /staging/i.test(run.workflowName);
-    for (const job of json(['run', 'view', String(run.databaseId), '-R', slug, '--json', 'jobs'], {}).jobs ?? []) {
+    // Todos los intentos: cuenta el último que llegó al servidor, para que relanzar no borre una falla real.
+    const byName = new Map();
+    for (const job of json(['api', `repos/${slug}/actions/runs/${run.databaseId}/jobs?filter=all&per_page=100`], {}).jobs ?? []) {
       const staging = /staging/i.test(job.name) || (wholeRun && !/promote/i.test(job.name));
-      if (staging && (job.conclusion === 'success' || job.conclusion === 'failure')) {
-        deploys.push({ repo: slug, ok: job.conclusion === 'success', at: run.createdAt });
+      if (staging && (job.conclusion === 'success' || job.conclusion === 'failure')) byName.set(job.name, [...(byName.get(job.name) ?? []), job]);
+    }
+    for (const attempts of byName.values()) {
+      let result = null;
+      for (const job of attempts.sort((x, y) => (y.run_attempt ?? 1) - (x.run_attempt ?? 1))) {
+        const ok = job.conclusion === 'success';
+        const reached = ok ? null : missed(job);
+        result ??= { ok, reached };
+        if (!reached) { result = { ok, reached }; break; }
       }
+      deploys.push({ repo: slug, ...result, at: run.createdAt });
     }
   }
-  return { prs, ci, deploys, errors };
+  return { prs, ci, deploys, errors, notes };
 }

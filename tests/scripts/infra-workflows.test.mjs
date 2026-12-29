@@ -5,6 +5,9 @@ import { mkdtempSync, writeFileSync, readFileSync, chmodSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { repoInfo } from '../../plugins/core/scripts/merge-gate.mjs';
+import { run as scaffold } from '../../plugins/core/scripts/scaffold.mjs';
+import { fakeCtx } from '../helpers/fake-ctx.mjs';
 
 const tpl = (n) => readFileSync(new URL(`../../plugins/core/templates/tofu/.github/workflows/${n}`, import.meta.url), 'utf8');
 const dirs = [];
@@ -80,5 +83,36 @@ describe('infra-plan.yml', () => {
     const body = script(tpl('infra-plan.yml'), 'Plan y veredicto en el resumen del job');
     assert.equal(execute(body, 4).status, 0);
     assert.equal(execute(body, 1).status, 1);
+  });
+});
+
+describe('repo de infra: escenarios visibles para el merge bot', () => {
+  const file = (n) => readFileSync(new URL(`../../plugins/core/templates/tofu/${n}`, import.meta.url), 'utf8');
+
+  test('la CI trae el CLI fijado al tag antes de task ci y publica el JUnit aunque falle', () => {
+    const ci = tpl('ci.yml');
+    assert.match(ci, /ref: v@@HARNESS_VERSION@@/);
+    assert.ok(ci.indexOf('.harness-cli/plugins/core/bin" >> "$GITHUB_PATH"') > 0);
+    assert.ok(ci.indexOf('GITHUB_PATH') < ci.indexOf('run: task ci'));
+    const upload = ci.slice(ci.indexOf('run: task ci'));
+    assert.match(upload, /if: always\(\)[\s\S]*name: junit[\s\S]*reports\/\*\*\/\*\.xml/);
+  });
+
+  test('verify corre las pruebas; en CI sin el CLI falla y en local avisa', () => {
+    const tasks = file('Taskfile.yml');
+    assert.match(tasks, /\n  verify:\n    cmds:\n(      - task: \w+\n)*      - task: test\n/);
+    const cmd = /- '(if command -v harness.*)'$/m.exec(tasks)[1].replace('{{.TOFU}}', 'tofu');
+    assert.match(tasks, /markdownlint-cli2 .*"#\*\*\/\.terraform" "#\.harness-cli"/, 'el lint no revisa lo que la CI descarga');
+    assert.match(cmd, /harness tofu-test --tofu "tofu"/);
+    const sh = (env) => spawnSync('/bin/sh', ['-c', cmd], { env: { PATH: '/no-existe', ...env }, encoding: 'utf8' }).status;
+    assert.deepEqual([sh({ CI: 'true' }), sh({})], [1, 0]);
+  });
+
+  test('client.yaml identifica el repo', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'harness-infra-')); dirs.push(dir);
+    const vars = ['PROJECT=Acme', 'REPO=acme-infra', 'DESCRIPTION=x', 'TICKET_KEY=PROJ'].flatMap((v) => ['--var', v]);
+    assert.equal(await scaffold(['tofu', '--dest', dir, ...vars], fakeCtx(dir, {}).ctx), 0);
+    assert.match(readFileSync(join(dir, '.gitignore'), 'utf8'), /^infra\/tofu\/modules\/\*\*\/\.terraform\.lock\.hcl$/m, 'las pruebas de módulos no ensucian el árbol');
+    assert.deepEqual(repoInfo(dir), { name: 'acme-infra', role: 'infra' });
   });
 });

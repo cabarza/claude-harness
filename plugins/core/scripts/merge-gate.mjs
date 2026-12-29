@@ -7,7 +7,8 @@ import { resolveBase, git } from '../lib/git.mjs';
 import { parseCli, UsageError, writeJson, matchGlob } from './_util.mjs';
 import { planRows, expandScenarios, ticketKey } from '../lib/plan.mjs';
 import { infraRisks } from '../lib/infra-merge.mjs';
-import { codeHash, readEvidence, readE2eEvidence, isEvidence } from '../lib/evidence.mjs';
+import { codeHash, readEvidence, readE2eEvidence, readMutationEvidence, isEvidence } from '../lib/evidence.mjs';
+import { changedRanges, codeOutsideSrc, calibrationCount, scoreOf, CALIBRATION, MIN_MUTANTS, MIN_SCORE } from '../lib/mutation.mjs';
 
 export { planRows, expandScenarios, ticketKey };
 import { run as runIntent } from './intent.mjs';
@@ -38,6 +39,8 @@ Decide si un PR se puede mergear sin una persona. Salidas (exit):
 En un PR hijo → padre no hay CI: exige la evidencia commiteada de \`harness evidence run\` para el código de HEAD.
 Con \`e2e: required\` en .harness/client.yaml de la base, padre → develop exige la evidencia de \`harness e2e run\`
 para el código de HEAD y sin casos fallidos; en un hijo, los escenarios que solo prueba e2e/ se difieren al padre.
+Con \`mutation: required\` en la base, padre → develop de tier medio o alto exige la evidencia de \`harness mutation run\`
+para el código de HEAD, con ${MIN_SCORE} % o más; los primeros ${CALIBRATION} PR solo avisan.
 Un hijo que solo cambia el contrato (contracts/**, YAML o JSON) difiere sus escenarios sin test al padre.
 En un repo con infra/tofu el bot solo mergea recursos y data de AWS, variables, locals, outputs, llamadas a módulos
 locales, *.tfvars y documentación. .github/**, proveedores, backend y cualquier otro archivo de infra/ son human (S6).
@@ -84,8 +87,8 @@ export function repoInfo(cwd) {
   return { name: get('name'), role: get('role') };
 }
 
-/** ¿La base del PR exige E2E? Se lee de la base: un PR no puede apagar su propia exigencia. */
-const e2eRequired = (cwd, base) => /^e2e:[ \t]*["']?required["']?[ \t]*(#.*)?\r?$/m.test(git(['show', `${base}:.harness/client.yaml`], { cwd, allowFail: true }) ?? '');
+/** ¿La base del PR trae `<key>: required`? Se lee de la base: un PR no puede apagar su propia exigencia. */
+const requires = (cwd, base, key) => new RegExp(`^${key}:[ \\t]*["']?required["']?[ \\t]*(#.*)?\\r?$`, 'm').test(git(['show', `${base}:.harness/client.yaml`], { cwd, allowFail: true }) ?? '');
 
 /** ¿Algún test de e2e/ en HEAD nombra el escenario? */
 const inE2eTests = (cwd, id) => git(['grep', '-q', '-E', `${id}([^0-9-]|-[^0-9]|$)`, 'HEAD', '--', 'e2e/*.spec.ts', 'e2e/*.test.ts'], { cwd, allowFail: true }) !== null;
@@ -123,6 +126,30 @@ export function scopeFor({ kind, part, rows, repo }) {
   }
   const used = own.length ? own : base;
   return { patterns: [...new Set(used.flatMap((r) => r.rutas))], rows: used };
+}
+
+/** Evidencia de mutation del PR padre: {ok, detail}. El puntaje se recalcula; lo que no se puede comprobar bloquea. */
+function judgeMutation(cwd, base, id, tier) {
+  const no = (detail) => ({ ok: false, detail });
+  const yes = (detail) => ({ ok: true, detail });
+  if (tier === 'bajo') return yes('No se exige en tier bajo.');
+  if (base === 'HEAD') return no('No encuentro la rama base: no se puede saber qué líneas cambió el PR.');
+  let ranges;
+  let outside;
+  try { ranges = changedRanges({ cwd, base }); outside = codeOutsideSrc({ cwd, base }); } catch (e) { return no(`No se pudieron calcular las líneas cambiadas: ${e.message}`); }
+  if (!ranges.length) return yes(`El PR no cambia líneas de lógica en src/.${outside.length ? ` Sin medir: ${outside.slice(0, 5).join(', ')}.` : ''}`);
+  const e = readMutationEvidence(cwd, id);
+  if (!e) return no('Falta la evidencia de mutation, o no se puede leer (`harness mutation run`).');
+  if (e.hash !== codeHash(cwd)) return no('El código cambió después de la medición: repite `harness mutation run`.');
+  if (e.ranges.join() !== ranges.join()) return no('La medición es de otras líneas (¿otra base?): repite `harness mutation run`.');
+  const score = scoreOf(e);
+  const text = score === null ? 'Sin mutantes que medir' : `${score} % (${e.detected} de ${e.total} errores detectados)`;
+  if (e.total + (e.excused?.length ?? 0) < MIN_MUTANTS) return yes(`${text}: solo informativo, con menos de ${MIN_MUTANTS} mutantes.`);
+  if (score !== null && score >= MIN_SCORE) return yes(`${text}.`);
+  const list = (Array.isArray(e.undetected) ? e.undetected : []).slice(0, 5).map((m) => `${m.file}:${m.line}`).join(', ');
+  const low = `${text}, bajo el mínimo de ${MIN_SCORE} %.${list ? ` Sin detectar: ${list}.` : ''}`;
+  const seen = calibrationCount(cwd, base);
+  return seen < CALIBRATION ? yes(`${low} No bloquea: calibración (${seen} de ${CALIBRATION} PR ya integrados).`) : no(low);
 }
 
 const capture = async (fn, argv, cwd, env) => {
@@ -185,7 +212,7 @@ export async function evaluate(o, ctx) {
   const files = (git(['diff', '--name-only', '--merge-base', base, 'HEAD'], { cwd: ctx.cwd, allowFail: true }) ?? '').split('\n').filter((f) => f && !isEvidence(f));
 
   // E2E local (solo donde la base lo exige): el padre necesita la evidencia; el hijo lo deja para el padre.
-  const e2e = e2eRequired(ctx.cwd, base);
+  const e2e = requires(ctx.cwd, base, 'e2e');
   if (e2e && pr.kind === 'parent') {
     const e = readE2eEvidence(ctx.cwd, pr.id);
     const { name } = repoInfo(ctx.cwd);
@@ -209,6 +236,11 @@ export async function evaluate(o, ctx) {
   const tierOk = tierRank(tier) <= tierRank(maxAllowed);
   add('tier', tierOk, `Tier ${tier} (propuesta: ${declared}; diff: ${tri?.tier ?? 'desconocido'}); el bot mergea hasta tier ${maxAllowed}.${tierOk ? '' : ' Lo revisa una persona.'}`, 'human');
 
+  if (pr.kind === 'parent' && requires(ctx.cwd, base, 'mutation')) {
+    const m = judgeMutation(ctx.cwd, base, pr.id, tier);
+    add('mutation', m.ok, m.detail);
+  }
+
   // Alcance aprobado
   const repo = inHub ? {} : repoInfo(ctx.cwd);
   const rows = planRows(proposal, ticketKey(pr.id));
@@ -228,6 +260,7 @@ export async function evaluate(o, ctx) {
   // Escenarios del PR con test en verde (no aplica al repo de specs)
   if (!inHub) {
     const required = [...new Set(scope.rows.flatMap((r) => r.escenarios))];
+    const noName = repo.name ? '' : ' Falta repo.name en .harness/client.yaml: sin él se exigen los escenarios de todos los repos del plan.';
     const reports = o.reports?.length ? findReports(ctx.cwd, o.reports) : [];
     // Lo que un hijo no puede probar todavía lo exige el PR padre: todo si es solo contrato; con e2e, lo que vive en e2e/.
     const contract = pr.kind === 'child' && onlyContract(ctx.cwd, base);
@@ -236,14 +269,14 @@ export async function evaluate(o, ctx) {
     else if (!required.length) add('escenarios', false, 'El plan de hijos no lista los escenarios de este PR.', 'human');
     // Sin evidencia vigente ya está bloqueado y se corrige solo: no lo conviertas en «requiere una persona».
     else if (!reports.length && unverified) add('escenarios', false, 'Sin casos que comprobar hasta que haya evidencia vigente.');
-    else if (!reports.length && !attested.length && !required.every(deferrable)) add('escenarios', false, 'Sin reportes JUnit: no se pudo comprobar que los escenarios tengan test.', 'human');
+    else if (!reports.length && !attested.length && !required.every(deferrable)) add('escenarios', false, `Sin reportes JUnit: no se pudo comprobar que los escenarios tengan test.${noName}`, 'human');
     else {
       const cases = [...attested, ...reports.flatMap((f) => { try { return parseJUnit(readFileSync(f, 'utf8')); } catch { return []; } })];
       const cov = computeCoverage({ scenarios: required, testcases: cases });
       const deferred = cov.missing.filter(deferrable);
       const bad = [...cov.missing.filter((id) => !deferred.includes(id)), ...cov.failing];
       const later = deferred.length ? ` ${contract ? 'Solo contrato' : 'E2E'}, diferido al PR padre: ${deferred.join(', ')}.` : '';
-      add('escenarios', bad.length === 0, `${bad.length ? `Sin test en verde: ${bad.join(', ')}.` : `${required.length - deferred.length} escenario(s) con test en verde.`}${later}`);
+      add('escenarios', bad.length === 0, `${bad.length ? `Sin test en verde: ${bad.join(', ')}.${noName}` : `${required.length - deferred.length} escenario(s) con test en verde.`}${later}`);
     }
   }
   return { decision: verdict(), items, tier, change: pr.id, kind: pr.kind };

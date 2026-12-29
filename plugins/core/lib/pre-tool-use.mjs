@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, isAbsolute, resolve } from 'node:path';
 import { evaluateBash, combine } from './bash-guard.mjs';
-import { evaluateFileTool, targetPath, repoRoot } from './file-guard.mjs';
+import { evaluateFileTool, targetPath, repoRoot, READ_TOOLS } from './file-guard.mjs';
 import { loadProfile, remotesAllowed, pathAllowed } from './engagement.mjs';
 import { currentBranch, remoteUrls } from './git.mjs';
 import { isSubagent } from './hook-io.mjs';
@@ -43,7 +43,7 @@ export function decide(input, env = process.env) {
 
   // 3. Aislamiento por engagement (§10).
   const p = targetPath(tool, toolInput);
-  if (p && profile.active && !pathAllowed(isAbsolute(p) ? p : resolve(cwd, p), profile, env, cwd)) {
+  if (p && profile.active && !pathAllowed(isAbsolute(p) ? p : resolve(cwd, p), profile, env, cwd, { read: READ_TOOLS.has(tool) })) {
     return { decision: 'deny', reasons: [`Ruta fuera del engagement activo (${profile.root}): ${p}`] };
   }
 

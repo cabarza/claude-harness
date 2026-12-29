@@ -12,7 +12,7 @@
 - **SDD ligero:** propuesta de 1 página o menos, escenarios `SC-*` y contrato OpenAPI. Después vienen los tests en rojo, la implementación y la verificación.
 - **El riesgo lo calcula un script** (`harness triage`):
   - **Bajo:** solo TDD.
-  - **Medio:** propuesta y revisores condicionales.
+  - **Medio:** propuesta, revisores condicionales y mutation testing.
   - **Alto:** threat model, suite completa y mutation testing.
 - **Primero lo determinista, después la IA.** Linters, Semgrep, Spectral y tests corren sin gastar tokens; los revisores IA solo actúan si hay hallazgos.
 - **QA 100 % automatizado.** Nadie prueba a mano: si alguien tiene una duda, se convierte en un escenario nuevo.
@@ -137,7 +137,7 @@ develop ──► feature/PROJ-123-login-otp            (padre, efímera)
 
 **Atajos por tier:**
 - **Tier bajo** (docs, refactor o fix sin contrato ni esquema): un solo agente con TDD, sin propuesta formal ni subagentes. Los pasos 3–4 se reducen a "test en rojo → código → verde".
-- **Tier alto:** sin paralelismo, con el threat model primero. En el PR corre la suite E2E completa y el gate de mutation ≥ 60 %.
+- **Tier alto:** sin paralelismo, con el threat model primero. En el PR corre la suite E2E completa. El gate de mutation ≥ 60 % rige en tier medio y alto.
 
 **Reglas de paralelismo:**
 - Nunca dos subagentes tocan a la vez el contrato, el changelog de Liquibase, los lockfiles ni los workflows.
@@ -185,7 +185,7 @@ Antes del primer despliegue (una vez por proyecto, lo hace una persona): aplicar
 | Test flaky | El agente propone la cuarentena (`@quarantine`, issue, 14 días); tú la apruebas en el PR |
 | E2E rota por un selector | El agente solo puede arreglar el localizador (commit `test(e2e): heal selector`); si cambia una aserción, es un cambio de spec |
 | Un hook bloquea algo legítimo | No lo desactives: regístralo como falso positivo. Si un hook pasa del 20 % de falsos positivos, se ajusta |
-| Mutation bajo el umbral | Faltan aserciones: el `test-writer` las refuerza; no se baja el umbral (lo bloquea `test-integrity`) |
+| Mutation bajo el umbral | Faltan aserciones: el `test-writer` las refuerza desde la lista de `harness mutation report`; el mínimo es del harness y no se baja (ver §21) |
 
 ## 12. Checklist rápido de reglas
 - [ ] Commits en Conventional Commits con `Refs: <TICKET>`.
@@ -292,6 +292,12 @@ Todo lo de esta sección salió de errores reales del piloto: cada requisito se 
 5. Prueba con un PR real: `gh workflow run merge-bot.yml -R <owner>/<repo> --ref <rama por defecto> -f pr=<n>`. Con el bot apagado la corrida manual falla con el motivo; con el bot encendido el veredicto queda en el comentario del PR y en el resumen de la corrida.
 
 El bot evalúa cuando termina `ci`, `image`, `web` o `infra-plan`. Si un repo tiene otro workflow de PR que termine después, el PR queda en «esperando checks»: lánzalo con el comando del paso 5. Una falla antigua no bloquea si el mismo check pasó después en otra corrida del mismo commit.
+
+**Escenarios de un repo de infra.** El bot lee los resultados del artefacto `junit` de `ci`. La plantilla `tofu` ya lo publica; en un repo anterior, agrega:
+- `.harness/client.yaml` con `repo.name` y `repo.role: infra`. Sin el nombre, el bot exige los escenarios de todos los repos del plan y lo dice en su comentario.
+- En `Taskfile.yml`, `harness tofu-test --tofu "{{.TOFU}}"` en lugar de un `tofu test` por módulo. Nombra cada `run` con su escenario (`SC-<KEY>-<n>-<m>-…`).
+- Si hay pruebas de Node: `node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=reports/junit-node.xml "scripts/**/*.test.mjs"` (crea antes `reports/`).
+- En `ci.yml`, el checkout del CLI y la subida del artefacto `junit`, como en la plantilla.
 
 Un PR hijo que solo cambia el contrato (`contracts/**`, YAML o JSON) todavía no tiene código que probar: sus escenarios quedan diferidos al PR padre, que los exige con test en verde. Si el PR también toca código, rige la regla normal.
 
@@ -418,9 +424,16 @@ Riesgo aceptado: la evidencia la produce la misma máquina donde trabaja el agen
 harness metrics <repos…> --key <KEY> --sessions <raíz>   # o sin argumentos, con un perfil activo
 harness metrics --change <KEY>-<n> --json     # un cambio, para procesar
 harness metrics escape add --kind defecto --change <KEY>-<n> --note "qué escapó"
+harness metrics phase start --name 2 --since AAAA-MM-DD   # una vez por fase: fija la línea base
+harness metrics blocks                        # bloqueos de los hooks por revisar
+harness metrics blocks mark <id>… --false     # no debió bloquear (--ok si estuvo bien)
 ```
 
 Solo lee GitHub y las sesiones locales de Claude Code. Tarda algunos minutos: consulta cada PR de cada cambio.
+
+**Fase y línea base.** Con una fase iniciada, el estado de cada métrica sale de lo ocurrido desde su inicio y al lado se muestra el histórico. La línea base son las medianas de lo cerrado antes y queda en el registro local, no en el repo. `--since` mide otro período sin cambiar la fase. Con menos de 5 datos, tokens y E2E salen «sin-datos». El registro es por cliente: usa siempre el mismo perfil, o siempre `--key`.
+
+**Bloqueos.** Se leen de las sesiones; el registro guarda la regla, no el comando ni la ruta. El veredicto lo pone una persona. Mientras quede uno de la fase sin revisar, *falsos-positivos* sale «sin-datos». Solo cuentan los permisos denegados: las verificaciones fallidas de un subagente no son bloqueos.
 
 **Qué significa cada tiempo**
 - *Duración total*: de la primera actividad (sesión o PR) al último PR padre mergeado. Una mención temprana del ticket (al revisar el backlog, por ejemplo) la alarga.
@@ -436,9 +449,10 @@ Solo lee GitHub y las sesiones locales de Claude Code. Tarda algunos minutos: co
 - Con sesiones antiguas sin marca de mensaje humano, la espera del cambio sale «sin datos».
 - La atribución a un cambio se deduce de las menciones a `<KEY>-<n>`; revisa el porcentaje «sin atribuir».
 - *spec-coverage* usa el veredicto del merge bot: un PR que mergeó una persona con el veredicto en contra cuenta como no cubierto.
-- *deploys* mide jobs de staging correctos, no rollbacks.
+- *deploys* mide jobs de staging correctos, no rollbacks. Un job que GitHub no inició o cuyo primer paso encontró el servidor apagado (`InvalidInstanceId` al enviar el comando, sin nada antes) no cuenta como despliegue y se informa aparte; ante la duda cuenta como falla. El target `aws-ec2-ssm` del harness busca por etiquetas: si no encuentra instancias cuenta como falla, porque también puede ser un error de configuración. Si el log no se puede leer, cuenta como falla.
+- *pr-verde* lo decide el p95 de `harness e2e run`, leído de la evidencia en `develop`: una por cambio, solo la última corrida correcta.
 - Los merges que el agente hace con tu cuenta se cuentan como persona.
-- Sin datos: falsos positivos de hooks, eficiencia del fan-out y líneas base.
+- La eficiencia del fan-out es informativa: no hay ejecución sin subagentes con que comparar.
 
 ## 20. Release del producto (`harness promote`)
 Para productos con varios repos: un solo PR, en el repo de infra, aprueba las versiones de todos y las despliega en orden. Reemplaza los pasos 4 (PR por repo) y 5 del flujo C en los repos que definan `RELEASE_REPO`; los demás siguen igual.
@@ -474,3 +488,28 @@ Para productos con varios repos: un solo PR, en el repo de infra, aprueba las ve
 
 ### Ensayar en staging
 Pon `rehearsal = true` en el repo de infra (OpenTofu), que deja al rol de staging aceptar `cd-prod.yml`, y lanza `release-candidate.yml` con `-f env=staging`. El recorrido es el mismo, con `releases/staging.lock`, y vuelve a desplegar todo aunque no haya cambios. Apágalo al terminar.
+
+## 21. Mutation testing local (`harness mutation`)
+
+Introduce errores pequeños en las líneas de lógica que cambió el PR y comprueba que alguna prueba falle. Corre en tu máquina, con las pruebas unitarias y de integración, antes del PR a `develop`. No consume minutos de GitHub.
+
+```bash
+harness mutation run --change PROJ-126-crear-pedido      # en feature/PROJ-126-crear-pedido, con el árbol limpio
+git add .harness/evidence && git commit -m "chore: evidencia de mutation" && git push
+harness mutation report --change PROJ-126-crear-pedido   # resumen para el cuerpo del PR
+```
+
+- El merge bot lo exige en los repos con `mutation: required` (primer nivel) en `.harness/client.yaml`, leído de la rama base, y solo en tier medio y alto. Un PR sin líneas de lógica no lo necesita.
+- **Mínimo: 60 %.** Los primeros 5 PRs integrados con evidencia son de calibración: hay que correrlo, pero el puntaje solo avisa. Con menos de 10 errores introducidos, es informativo.
+- Si el código cambia después, hay que repetirlo.
+- Se miden todas las líneas de lógica cambiadas, sin muestras. Un PR grande tarda varios minutos. A los 30 se corta por si quedó colgado; si avanzaba bien, repite con `--max-minutes 60`.
+- Solo se mide JS/TS bajo `src/`. El código fuera de ahí (monorepos) o en Java aparece como aviso y no bloquea.
+- Los textos no se miden. Desactivar otros tipos de error no sube el puntaje: cuentan como no detectados.
+- Un error que no cambia el comportamiento se excluye con `// Stryker disable next-line <tipo>: <motivo>`. El motivo se ve en el PR; sin motivo, cuenta como no detectado.
+- Ctrl-C destruye los contenedores y no deja evidencia.
+
+**Adoptarlo en un repo:** la plantilla `nest` lo trae. Para uno que ya existe, sigue `test-strategy/references/configs.md` §4 y activa `mutation: required` cuando una corrida completa funcione.
+
+**Si las pruebas con Testcontainers fallan en local** con `Log stream ended and message "/.*Started.*/"`, el contenedor de limpieza Ryuk no alcanza a Docker: usa `TESTCONTAINERS_RYUK_DISABLED=true`, solo en tu máquina. `task mutation` no usa Testcontainers.
+
+Riesgo aceptado: la evidencia la produce la misma máquina donde trabaja el agente.

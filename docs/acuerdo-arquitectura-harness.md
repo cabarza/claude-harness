@@ -517,7 +517,7 @@ Los workflows no cambian. Estimación: unas 2 semanas.
 | `promote-main.yml` | manual o programado | abre el PR `develop → main` |
 | `sync-develop.yml` | después del release | back-merge `main → develop` |
 | `infra-plan.yml` · `infra-apply.yml` | PR en `infra/**` · manual, solo humano | `tofu plan` comentado en el PR · `apply` |
-| `nightly.yml` · `weekly.yml` | cron | suite completa si `develop` cambió · navegadores, iOS, k6 load, mutation completo, compatibilidad Podman |
+| `nightly.yml` · `weekly.yml` | cron | suite completa si `develop` cambió · navegadores, iOS, k6 load, compatibilidad Podman |
 | `tracker-sync.yml` | PR abierto o mergeado | transiciones en Jira/Trello (con secreto en el vault, nunca al alcance del agente) |
 
 ## 19. QA automatizado al 100 %
@@ -533,9 +533,11 @@ Los workflows no cambian. Estimación: unas 2 semanas.
    - El subagente `test-writer` solo ve la spec y el contrato, y hace commit de los tests en rojo (`test(SC-…)`).
    - `.harness/locked-tests` (lo escribe solo el orquestador) los bloquea para el `implementer`.
    - Solo se desbloquean si cambia la spec, con un SC nuevo o modificado y una nueva corrida de `test-writer`.
-3. **Mutation testing** con PIT (Java) y Stryker (JS/TS), incremental sobre la lógica cambiada y con tope de 5 min.
-   - **MVP:** gate ≥ 60 % en tier alto. En tier medio, reporte + ratchet en `develop`. Los primeros 5 PRs son de calibración y solo avisan.
-   - **Fase 2:** también es gate en tier medio.
+3. **Mutation testing** con PIT (Java) y Stryker (JS/TS), sobre las líneas de lógica que cambió el PR (cambiado el 2026-12-27; antes se pedía en la CI y en 5 minutos).
+   - Corre en local con `harness mutation run`, con las pruebas unitarias y de integración. El resultado queda en `.harness/evidence/` y lo exige el merge gate en los repos con `mutation: required`.
+   - **Gate ≥ 60 % en tier medio y alto.** Los primeros 5 PRs son de calibración: la evidencia se exige, pero el puntaje solo avisa. Con menos de 10 mutantes, el puntaje es informativo.
+   - La medición nunca se recorta: hay un límite de seguridad de 30 min para una corrida colgada, y se puede ampliar.
+   - El ratchet en `develop` y la corrida semanal completa quedan fuera hasta tener datos de la calibración.
 4. **`test-integrity`**, como hook local y como check de la CI. Bloquea:
    - `.only`, y `.skip`/`xit`/`@Disabled` sin un issue enlazado;
    - bajar umbrales de cobertura o de mutation;
@@ -562,11 +564,11 @@ Bloquean en todos los tiers; el hook local no basta.
 | Momento | Qué se exige |
 |---|---|
 | PR, tier bajo | unit, diff-coverage, spec-coverage, test-integrity. Un solo agente con TDD, sin separación de autor de tests |
-| PR, tier medio | lo anterior + integración, validador OpenAPI, Schemathesis, E2E de los escenarios afectados + smoke, axe, regresión visual, Maestro Android si toca móvil, reporte de mutation, k6 smoke **solo si la spec declara un SLO** |
-| PR, tier alto | lo anterior + **suite E2E completa con sharding**, gate de mutation ≥ 60 %, ZAP baseline |
-| `develop` | suite completa, ZAP API scan, ratchet de mutation |
+| PR, tier medio | lo anterior + integración, validador OpenAPI, Schemathesis, E2E de los escenarios afectados + smoke, axe, regresión visual, Maestro Android si toca móvil, mutation ≥ 60 % (evidencia local), k6 smoke **solo si la spec declara un SLO** |
+| PR, tier alto | lo anterior + **suite E2E completa con sharding**, ZAP baseline |
+| `develop` | suite completa, ZAP API scan |
 | nightly (solo si `develop` cambió) | suite completa |
-| semanal | Firefox/WebKit, iOS, k6 load, Lighthouse CI, mutation completo |
+| semanal | Firefox/WebKit, iOS, k6 load, Lighthouse CI |
 | tag de release | suite completa sobre el digest final, iOS, attestation, `release-evidence.md` |
 | `fix/*` → `main` | triage y gate de su tier + suite completa + DB-proof |
 | post-deploy en prod | smoke sintético **de solo lectura**: cuenta sin PII, excluida de analytics, con la credencial solo en el vault de la CI, rotada y revocada en `/handoff` |
@@ -725,7 +727,7 @@ Bloquean en todos los tiers; el hook local no basta.
 | Tema | Delta | Épsilon | Zeta | Cierre |
 |---|---|---|---|---|
 | Liquibase | 4.33.x | FSL vale para uso interno | 4.33.x (el FDE entrega a terceros) | **4.33.x** (Épsilon concedió) |
-| Mutation | gate en tier medio en fase 2 | reporte en medio, gate en alto | gate en medio y alto tras calibrar | **gate en alto en el MVP, en medio en fase 2, 5 PRs de calibración** |
+| Mutation | gate en tier medio en fase 2 | reporte en medio, gate en alto | gate en medio y alto tras calibrar | **gate en alto en el MVP, en medio en fase 2, 5 PRs de calibración** (2026-12-27: gate local de 60 % en ambos tiers) |
 | E2E en PR de tier alto | completa con sharding | afectados + smoke | completa | **completa con sharding** (2 a 1) |
 | Staging | automático | automático | automático si el tier es ≤ medio | **automático en todos los tiers, con datos sintéticos** (2 a 1, más la condición de Zeta) |
 | Skills | `container-deploy` único | ídem | `containerize` y `deploy-portable` separadas | **`container-deploy` único** (2 a 1) |

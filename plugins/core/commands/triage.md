@@ -8,8 +8,8 @@ Ejecuta `harness triage --json $ARGUMENTS` en el repo actual. Después resume en
 - **Tier y señales:** el tier resultante y las señales principales que lo explican.
 - **Qué implica el tier:**
   - bajo: un solo agente trabajando con TDD;
-  - medio: oleadas de subagentes, bloque de datos y revisores condicionales;
-  - alto: threat model validado por una persona, ejecución secuencial y mutation testing como gate.
+  - medio: oleadas de subagentes, bloque de datos, revisores condicionales y mutation testing como gate (repos con `mutation: required`);
+  - alto: threat model validado por una persona, ejecución secuencial y mutation testing como gate (igual que en medio).
 - **Revisores condicionales:** cuáles se activarían en `/review`.
 
 No modifiques nada.

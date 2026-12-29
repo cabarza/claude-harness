@@ -32,6 +32,13 @@ tasks:
     desc: Integración con Testcontainers (Postgres real)
     cmds:
       - 'pnpm run --if-present test:int --ci'
+  mutation:
+    desc: Mutation testing de las líneas cambiadas (lo corre `harness mutation run`; no corre en la CI)
+    env:
+      CTR: '{{.CTR}}'
+    cmds:
+      - task: contract:gen
+      - node scripts/mutation.mjs
   contract:lint:
     cmds:
       - 'pnpm contract:lint'

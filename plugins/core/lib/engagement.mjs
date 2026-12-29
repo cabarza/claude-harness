@@ -1,6 +1,6 @@
 // Perfil del engagement activo (acuerdo §10): aislamiento por cliente y validación de remote.
 import { existsSync, readFileSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import { parseYaml } from './yaml-lite.mjs';
 import { DEFAULT_PROTECTED_BRANCHES } from './policy.mjs';
@@ -76,7 +76,8 @@ export function projectSlug(p) {
 
 /**
  * Rutas permitidas: raíz del engagement, plugin del harness, scratch de Claude (tmp/claude-*), config dir del cliente,
- * allow_paths y la memoria de Claude Code de la raíz o del cwd de la sesión (si está dentro de la raíz).
+ * allow_paths y la memoria de Claude Code de la raíz, del cwd (si está dentro de la raíz) y de las carpetas entre ambos:
+ * la sesión pudo abrirse en cualquiera de ellas, y sus agentes trabajan dentro de un repo.
  * La memoria de otras carpetas (otro cliente) sigue bloqueada.
  * `read`: la herramienta solo lee; habilita además los resultados que Claude Code guarda de las sesiones del proyecto.
  */
@@ -86,7 +87,9 @@ export function pathAllowed(target, profile, env = process.env, cwd = process.cw
   const allowed = [profile.root, ...profile.allowPaths];
   const configDir = resolve(expandHome(env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')));
   const inRoot = (x) => x === profile.root || x.startsWith(profile.root + sep);
-  for (const dir of [profile.root, ...(cwd && inRoot(resolve(cwd)) ? [resolve(cwd)] : [])]) {
+  const dirs = [profile.root];
+  if (cwd && inRoot(resolve(cwd))) for (let d = resolve(cwd); d !== profile.root; d = dirname(d)) dirs.push(d);
+  for (const dir of dirs) {
     const project = join(configDir, 'projects', projectSlug(dir));
     allowed.push(join(project, 'memory'));
     if (read && abs.startsWith(project + sep) && abs.slice(project.length + 1).split(sep)[1] === 'tool-results') return true;

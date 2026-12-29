@@ -1,6 +1,6 @@
 # Pruebas inestables: investigar, arreglar y, como último recurso, poner en cuarentena
 
-Fecha: 2026-12-28. Estado: propuesto.
+Fecha: 2026-12-28. Estado: aprobado el 2026-12-28.
 
 ## Intención
 

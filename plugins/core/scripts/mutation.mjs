@@ -1,13 +1,12 @@
 // harness mutation: mide si las pruebas detectan errores en las líneas que cambió el PR y deja constancia para el merge bot.
 // No corre en hooks ni en la CI. Las pruebas y la herramienta las pone el repo en `task mutation`.
-import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { git, resolveBase } from '../lib/git.mjs';
 import { codeHash, mutationEvidencePath, readMutationEvidence, EVIDENCE_DIR } from '../lib/evidence.mjs';
 import { changedRanges, codeOutsideSrc, summarize, scoreOf, MAX_MINUTES, MIN_MUTANTS, MIN_SCORE } from '../lib/mutation.mjs';
+import { runTask } from '../lib/task-run.mjs';
 import { dirty } from './evidence.mjs';
 import { parseCli, UsageError } from './_util.mjs';
 
@@ -24,45 +23,6 @@ const HELP = `Uso: harness mutation <run|report> --change <id> [opciones]
 \`task mutation\` recibe HARNESS_MUTATE (rangos ruta:desde-hasta separados por coma) y HARNESS_MUTATION_REPORT (dónde
 escribir el reporte JSON estándar). Puntaje mínimo en tier medio y alto: ${MIN_SCORE} %; con menos de ${MIN_MUTANTS} mutantes solo se informa.
 `;
-
-/** Tiempo para que la tarea destruya su ambiente después de interrumpirla. */
-const GRACE_MS = 30_000;
-/** SIGHUP: cerrar la terminal. La tarea vive en otro grupo de procesos y seguiría sola. */
-const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
-
-/** Corre `task mutation` en su propio grupo de procesos. Devuelve {status, stopped: null|'límite'|'interrumpido', error}. */
-async function runTask(root, env, minutes) {
-  const grace = Number(env.HARNESS_KILL_GRACE_MS) || GRACE_MS;
-  const child = spawn('task', ['mutation'], { cwd: root, env, stdio: 'inherit', detached: true });
-  const signal = (s) => { try { process.kill(-child.pid, s); return true; } catch { return false; } };
-  // Si se cierra la terminal, escribir falla: no puede cortar la espera a que la tarea limpie.
-  const ignore = () => {};
-  for (const out of [process.stdout, process.stderr]) out.on('error', ignore);
-  let stopped = null;
-  let killer;
-  const stop = (why) => {
-    if (stopped || !child.pid) return;
-    stopped = why;
-    signal('SIGINT');
-    killer = setTimeout(() => signal('SIGKILL'), grace);
-  };
-  const onSignal = () => stop('interrumpido');
-  for (const s of SIGNALS) process.on(s, onSignal);
-  const timer = setTimeout(() => stop('límite'), minutes * 60_000);
-  try {
-    const result = await new Promise((ok) => {
-      child.on('error', (error) => ok({ error }));
-      child.on('exit', (status) => ok({ status }));
-    });
-    // La tarea puede terminar antes que el proceso que está destruyendo el ambiente.
-    for (const end = Date.now() + grace + 2000; stopped && signal(0) && Date.now() < end;) await sleep(100);
-    return { ...result, stopped };
-  } finally {
-    clearTimeout(timer); clearTimeout(killer);
-    for (const s of SIGNALS) process.off(s, onSignal);
-    for (const out of [process.stdout, process.stderr]) out.off('error', ignore);
-  }
-}
 
 async function measure(ctx, o, root) {
   const fail = (msg) => { ctx.stderr.write(`harness mutation: ${msg}\n`); return 1; };
@@ -84,12 +44,12 @@ async function measure(ctx, o, root) {
   try {
     const file = join(work, 'mutation.json');
     const started = Date.now();
-    const r = await runTask(root, { ...ctx.env, HARNESS_MUTATE: ranges.join(','), HARNESS_MUTATION_REPORT: file }, o.minutes);
+    const r = await runTask('mutation', { root, env: { ...ctx.env, HARNESS_MUTATE: ranges.join(','), HARNESS_MUTATION_REPORT: file }, deadline: started + o.minutes * 60_000 });
     const seconds = Math.round((Date.now() - started) / 1000);
     if (r.error) return fail(`no pude ejecutar \`task mutation\`: ${r.error.message}`);
-    if (r.stopped === 'límite') return fail(`se llegó al límite de ${o.minutes} minutos: no se escribe evidencia. Si la corrida avanzaba bien, repite con --max-minutes más alto.`);
+    if (r.stopped === 'tiempo') return fail(`se llegó al límite de ${o.minutes} minutos: no se escribe evidencia. Si la corrida avanzaba bien, repite con --max-minutes más alto.`);
     if (r.stopped) return fail('corrida interrumpida: no se escribe evidencia.');
-    if (r.status !== 0) return fail('`task mutation` falló: no se escribe evidencia.');
+    if (r.code !== 0) return fail('`task mutation` falló: no se escribe evidencia.');
     let report;
     try { report = JSON.parse(readFileSync(file, 'utf8')); } catch (e) { return fail(`no pude leer el reporte de \`task mutation\`: ${e.message}`); }
     const summary = summarize(report, ranges);

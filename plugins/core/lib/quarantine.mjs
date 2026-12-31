@@ -22,10 +22,15 @@ export const daysBetween = (from, to) => Math.round((Date.parse(to) - Date.parse
 
 const isDisabled = (t) => t.keyword.startsWith('x') || t.mods.includes('skip') || t.mods.includes('fixme');
 
-function findOne(text, name) {
+/** Pruebas con ese nombre exacto; si no hay, las que lo contienen. */
+export function matchTests(text, name) {
   const tests = findTests(text);
-  let hits = tests.filter((t) => t.name === name);
-  if (!hits.length) hits = tests.filter((t) => t.name?.includes(name));
+  const exact = tests.filter((t) => t.name === name);
+  return exact.length ? exact : tests.filter((t) => t.name?.includes(name));
+}
+
+function findOne(text, name) {
+  const hits = matchTests(text, name);
   if (!hits.length) throw new Error(`no hay ninguna prueba con el nombre «${name}».`);
   if (hits.length > 1) throw new Error(`«${name}» calza con ${hits.length} pruebas (líneas ${hits.map((t) => t.line).join(', ')}): usa el nombre completo o haz que sea único.`);
   const at = text.lastIndexOf('\n', hits[0].start - 1) + 1;

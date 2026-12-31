@@ -164,3 +164,35 @@ describe('harness test-integrity: cuarentena', () => {
     assert.deepEqual((await rules({ 'src/a.spec.ts': "it.skip('a', f); // PROJ-7\n" }, { 'src/x.ts': 'x\n' })).rules, []);
   });
 });
+
+describe('harness test-integrity: contrato de la API sin change', () => {
+  const CI = { CI: 'true', HARNESS_PR: '1' };
+  const check = async (branch, env, file = 'contracts/openapi.yaml', fn = (r) => r.write(file, 'b: 1\n')) => {
+    const r = tmpRepo({ files: { [file]: 'a: 1\n' } });
+    try {
+      r.run('switch', '-q', '-c', 'pr');
+      fn(r);
+      r.commit();
+      if (branch) r.run('switch', '-q', '-c', branch); else r.run('checkout', '-q', '--detach');
+      return await exec(r, [], env);
+    } finally { r.cleanup(); }
+  };
+  test('en la CI del PR falla si la rama no lleva ticket', async () => {
+    const r = await check('arreglos', CI);
+    assert.equal(r.code, 1);
+    assert.match(r.out, /\[contrato-sin-change\] contracts\/openapi\.yaml/);
+    assert.equal((await check('arreglos', CI, undefined, (x) => x.run('rm', '-q', 'contracts/openapi.yaml'))).code, 1, 'borrarlo también cuenta');
+  });
+  test('la CI trabaja sin rama: usa GITHUB_HEAD_REF, y sin ella no adivina', async () => {
+    assert.equal((await check(null, { ...CI, GITHUB_HEAD_REF: 'arreglos' })).code, 1);
+    assert.equal((await check(null, { ...CI, GITHUB_HEAD_REF: 'feature/PROJ-1-x' })).code, 0);
+    assert.equal((await check(null, CI)).code, 0);
+  });
+  test('pasa en la rama de un change, en develop → main, fuera de la CI y con otros archivos', async () => {
+    for (const b of ['feature/PROJ-1-x', 'feature/PROJ-1-x--api', 'fix/PROJ-2-y', 'develop', 'release-please--branches--main']) {
+      assert.equal((await check(null, { ...CI, GITHUB_HEAD_REF: b })).code, 0, b);
+    }
+    assert.equal((await check('arreglos', {})).code, 0);
+    assert.equal((await check('arreglos', CI, 'contracts/README.md')).code, 0);
+  });
+});

@@ -17,7 +17,7 @@ El repo con rol `schema` es el único dueño del esquema. Cada changeset es inmu
 
 ## Cuándo no
 - Modelo Prisma del back: se regenera con `prisma db pull` (ver nestjs-conventions).
-- Roles, RLS, cifrado de columnas (postgres-data-protection, fase 2) o tuning de consultas (postgres-performance, fase 3).
+- Roles, RLS, cifrado de columnas (postgres-data-protection) o tuning de consultas (postgres-performance, fase 3).
 - Ejecutar migraciones en ambientes remotos: lo hace el deploy (contenedor one-shot), nunca el agente.
 
 ## Reglas

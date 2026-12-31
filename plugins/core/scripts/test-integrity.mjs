@@ -2,9 +2,10 @@
 // Se usa como check obligatorio en la CI del PR y desde el hook SubagentStop.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { git, resolveBase, diffAgainst, changedFiles, parseDiff } from '../lib/git.mjs';
-import { isTestFile, isThresholdConfig, focusViolations, loweredThresholds } from '../lib/policy.mjs';
+import { git, currentBranch, resolveBase, diffAgainst, changedFiles, parseDiff } from '../lib/git.mjs';
+import { isContractFile, isTestFile, isThresholdConfig, focusViolations, loweredThresholds } from '../lib/policy.mjs';
 import { dayOf, onlyQuarantine, problems, scan, skipViolations, MAX_DAYS } from '../lib/quarantine.mjs';
+import { checkBranch } from './branch-check.mjs';
 
 const HELP = `Uso: harness test-integrity [--base <ref>] [--labels a,b] [--strict] [--json]
 
@@ -17,6 +18,8 @@ Falla (exit 1) si el diff contra la base:
     openspec/ en el diff o label "spec-changed" si la spec vive en otro repo). Poner o quitar una
     cuarentena no cuenta como modificarlos
   - actualiza snapshots sin el label "snapshots-approved" (--labels o HARNESS_LABELS)
+En la CI del PR falla además si cambia el contrato de la API (contracts/, YAML o JSON) desde una rama que no es
+de un change (feature/<TICKET>-<slug> o fix/<TICKET>-<slug>).
 También falla, aunque el diff no la toque, si una cuarentena del repo venció, dura más de ${MAX_DAYS} días,
 no tiene ticket, o hay más que el máximo (\`harness quarantine list\`).
 
@@ -85,13 +88,19 @@ export async function run(argv, ctx) {
   const mergeBase = base === 'HEAD' ? 'HEAD' : (git(['merge-base', base, 'HEAD'], { cwd: top, allowFail: true }) ?? '').trim() || base;
   const inCi = Boolean(ctx.env.CI) && Boolean(ctx.env.HARNESS_PR);
   const labels = inCi ? (opt('--labels') ?? ctx.env.HARNESS_LABELS ?? '').split(',').map((s) => s.trim()).filter(Boolean) : [];
+  const files = changedFiles({ cwd: top, base });
   const result = analyze({
-    files: changedFiles({ cwd: top, base }),
+    files,
     diff: parseDiff(diffAgainst({ cwd: top, base })),
     readBase: (p) => git(['show', `${mergeBase}:${p}`], { cwd: top, allowFail: true }),
     readHead: (p) => (existsSync(join(top, p)) ? readFileSync(join(top, p), 'utf8') : null),
     labels,
   });
+  // Sin GITHUB_HEAD_REF la CI está en un commit suelto: no hay rama que juzgar.
+  const branch = ctx.env.GITHUB_HEAD_REF || currentBranch(top);
+  if (inCi && branch && branch !== 'HEAD' && checkBranch({ branch }).kind === 'desconocido') {
+    for (const f of files.filter((x) => isContractFile(x.path))) result.violations.push({ rule: 'contrato-sin-change', path: f.path, detail: `la rama «${branch}» no es de un change: usa feature/<TICKET>-<slug>` });
+  }
   result.violations.push(...problems({ ...scan(top), today: dayOf(ctx.now ?? new Date()) }));
   // Fuera de la CI, lo que aprueba un label queda pendiente: lo exige la CI del PR.
   const later = argv.includes('--strict') ? NOT_ITS_FAULT : inCi ? new Set() : LABEL_GATED;

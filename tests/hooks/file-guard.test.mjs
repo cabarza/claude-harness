@@ -83,3 +83,26 @@ describe('integridad de tests (§19)', () => {
 describe('changesets del scaffold de liquibase', () => {
   test('ask dropTable en changelog/changes/', () => assert.equal(ev('Write', { file_path: p('changelog/changes/002-drop.yaml'), content: '- changeSet:\n    changes:\n      - dropTable:\n          tableName: x\n' }), 'ask'));
 });
+
+describe('contrato de la API sin change', () => {
+  const contract = tmpRepo({ files: { 'contracts/openapi.yaml': 'openapi: 3.1.0\n' } });
+  after(() => contract.cleanup());
+  const edit = (rel = 'contracts/openapi.yaml', branch = 'develop') => {
+    contract.run('switch', '-q', '-C', branch);
+    return evaluateFileTool('Write', { file_path: join(contract.dir, rel), content: 'openapi: 3.1.0\ninfo: {}\n' }, { cwd: contract.dir });
+  };
+  test('ask en una rama sin ticket, y dice qué rama usar', () => {
+    for (const branch of ['develop', 'main', 'arreglos']) {
+      const r = edit(undefined, branch);
+      assert.equal(r.decision, 'ask', branch);
+      assert.match(r.reasons.join(), /feature\/<TICKET>-<slug>/);
+    }
+    assert.equal(edit('apps/api/contracts/v1/openapi.json').decision, 'ask');
+  });
+  test('allow en la rama de un change', () => {
+    for (const branch of ['feature/PROJ-1-x', 'feature/PROJ-1-x--api', 'fix/PROJ-2-y']) assert.equal(edit(undefined, branch).decision, null, branch);
+  });
+  test('allow lo que no es un contrato', () => {
+    for (const rel of ['contracts/README.md', 'contracts/Token.sol', 'src/contracts.yaml']) assert.equal(edit(rel).decision, null, rel);
+  });
+});

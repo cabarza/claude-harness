@@ -79,7 +79,7 @@ El tipo `tofu` crea el repo de infraestructura con ECR, los roles OIDC por repo 
 | `harness branch-check [--branch] [--base]` | Nombres y destinos válidos del git flow (§15) |
 | `harness readme-check [archivo]` | README estandarizado y sin secretos (§16) |
 | `harness spec-coverage [--specs] [--reports] [--change]` | 100 % de escenarios `SC-<TICKET>-<n>` con test (§19) |
-| `harness test-integrity [--base] [--labels]` | El diff no debilita tests (§19) |
+| `harness test-integrity [--base] [--labels]` | El diff no debilita tests (§19) ni, en la CI del PR, cambia el contrato de la API desde una rama sin ticket |
 | `harness lock-tests list\|add\|remove` | Tests fijados por `test-writer`; solo el orquestador puede usarlo |
 | `harness tracker get\|related\|transition\|comment\|link <KEY>` | Jira sin LLM: lee tickets y sus relacionados con PII redactada y los mueve (§20) |
 | `harness ci-logs [--run] [--branch]` | Solo el paso fallido de la CI, truncado y redactado |

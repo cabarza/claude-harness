@@ -92,6 +92,9 @@ export function focusViolations(addedLines) {
   return addedLines.filter((l) => FOCUS_RE.test(l));
 }
 
+/** Contrato de la API: YAML o JSON dentro de una carpeta contracts/. Ruta relativa al repo. */
+export const isContractFile = (rel) => /(^|\/)contracts\/.+\.(ya?ml|json)$/.test(String(rel));
+
 export function extractThresholds(text) {
   const map = {};
   for (const m of String(text ?? '').matchAll(THRESHOLD_KEY_RE)) {

@@ -4,10 +4,12 @@ import { dirname, relative, resolve, isAbsolute } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import {
   isSecretPath, protectedFileReason, sensitiveEditReason, isLiquibaseChangelog, destructiveDbOps,
-  isTestFile, isThresholdConfig, focusViolations, loweredThresholds, packageVersionChanged,
+  isContractFile, isTestFile, isThresholdConfig, focusViolations, loweredThresholds, packageVersionChanged,
 } from './policy.mjs';
 import { skipViolations } from './quarantine.mjs';
 import { combine } from './bash-guard.mjs';
+import { currentBranch } from './git.mjs';
+import { checkBranch } from '../scripts/branch-check.mjs';
 
 const WRITE_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit']);
 export const READ_TOOLS = new Set(['Read', 'Grep', 'Glob', 'NotebookRead']);
@@ -119,6 +121,13 @@ export function evaluateFileTool(toolName, toolInput, ctx = {}) {
   // Integridad de tests (§19)
   const root = repoRoot(abs);
   const rel = root ? relative(root, abs) : raw;
+  // Un cambio del contrato nace de un change (§7): la rama lleva su ticket.
+  if (root && isContractFile(rel)) {
+    const branch = currentBranch(root);
+    if (!['padre', 'hijo', 'fix'].includes(checkBranch({ branch }).kind)) {
+      findings.push({ decision: 'ask', reason: `Cambia el contrato de la API en la rama «${branch}», que no es de un change: usa una rama feature/<TICKET>-<slug> (\`/propose\`). La CI del PR lo rechaza (§7).` });
+    }
+  }
   if (lockedTests(root).includes(rel)) {
     findings.push({ decision: 'deny', reason: `\`${rel}\` está bloqueado por test-writer: solo se desbloquea si cambia la spec (harness lock-tests, §19).` });
   }

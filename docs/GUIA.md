@@ -184,6 +184,7 @@ Antes del primer despliegue (una vez por proyecto, lo hace una persona): aplicar
 |---|---|
 | La CI falla en el PR | `/ci-fix`. Si es infra, relanza el job tú |
 | Prueba inestable (flaky) | `/ci-fix` la mide y propone el arreglo. Si no se puede todavía, el agente propone una cuarentena de 14 días y tú la apruebas en el PR (ver §22) |
+| `test-integrity` falla con `contrato-sin-change` | El PR cambia `contracts/` desde una rama sin ticket. Pasa el cambio a una rama `feature/<TICKET>-<slug>` (`/propose`). En local, el guard pide confirmación al editarlo |
 | `test-integrity` falla por una cuarentena vencida | Bloquea todos los PR del repo: arréglala y reactívala, o renuévala (ver §22) |
 | E2E rota por un selector | El agente solo puede arreglar el localizador (commit `test(e2e): heal selector`); si cambia una aserción, es un cambio de spec |
 | Un hook bloquea algo legítimo | No lo desactives: regístralo como falso positivo. Si un hook pasa del 20 % de falsos positivos, se ajusta |

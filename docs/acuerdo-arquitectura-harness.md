@@ -151,7 +151,7 @@ Las skills `review-frontend`, `review-backend` y `review-db` pasan a la fase 2 s
 | Hook | PostToolUse: format y lint del archivo tocado | Salida truncada | MVP |
 | Hook | Stop: `verify --changed` | Menos de 60 s (p95); la suite completa va en CI/pre-push | MVP |
 | Hook | SessionStart: contexto del cambio activo | — | MVP |
-| Hook | Edición de `contracts/` sin change-id | `ask` local + bloqueo en CI | Fase 2 |
+| Hook | Edición de `contracts/` sin change-id | `ask` local + bloqueo en CI. Implementado: el change-id es el de la rama | Fase 2 |
 | Hook | UserPromptSubmit: PII | Warn opcional, desactivado por defecto (se activa en repos regulados; pasa a activo por defecto si se observa PII real pegada 2 veces o más) | Fase 2 |
 | Command | `/propose` `/apply` `/verify` `/review` `/archive` `/triage` | `/review` = determinista → condicionales → `/code-review` | MVP |
 | Command | `/contract-sync` · `/trace-report` | — | Fase 2 · 3 |

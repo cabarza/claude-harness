@@ -49,6 +49,8 @@ const RULES = {
     const out = need(change, ['name', 'retention_in_days']);
     const days = (s) => s?.retention_in_days || Infinity; // 0 o ausente = sin límite
     if (before && days(after) < days(before)) out.push('baja la retención de logs');
+    if (before && days(before) !== Infinity && days(after) === Infinity) out.push('quita la retención de logs');
+    if (before && (unknown(change, 'kms_key_id') || (before.kms_key_id || null) !== (after?.kms_key_id || null))) out.push('cambia la clave de cifrado de los logs');
     return out;
   },
   aws_cloudwatch_metric_alarm(change) {
@@ -68,10 +70,17 @@ const RULES = {
     const out = need(change, ['name', 'type']);
     if ([before, after].some((s) => s && !DNS_TYPES.has(s.type))) out.push('solo registros A, AAAA o CNAME');
     if (mayOverwrite(change, conf, 'allow_overwrite')) out.push('allow_overwrite pisa un registro que ya existe');
-    if (!String(after?.name ?? '').split('.').some((l) => l === 'staging' || l === 'dev')) out.push('el nombre no tiene la etiqueta staging o dev');
+    // El proveedor borra y vuelve a crear el registro.
+    if (before && ['type', 'set_identifier'].some((k) => (before[k] || null) !== (after?.[k] || null))) out.push('cambia el tipo o el set_identifier del registro');
+    // «dev» al final es el dominio .dev, no un ambiente.
+    const labels = String(after?.name ?? '').replace(/\.$/, '').split('.');
+    if (!labels.includes('staging') && !labels.slice(0, -1).includes('dev')) out.push('el nombre no tiene la etiqueta staging o dev');
     return out;
   },
 };
+
+/** Tipos que se pueden aplicar solos. La sesión de rutina de infra-apply.yml debe tener permiso para cada uno. */
+export const ROUTINE_TYPES = Object.keys(RULES);
 
 const onlyTags = ({ actions, before, after, after_unknown: u }) => {
   if (actions.join() !== 'update' || !before || !after) return false;
@@ -99,9 +108,9 @@ function reasonsFor(r, conf) {
   if (r.change.importing) out.push('importa un recurso existente');
   if (r.previous_address) out.push('cambia la dirección de un recurso');
   if ([r.address, ...identity(r.change.before), ...identity(r.change.after)].some((s) => PROD.test(s))) out.push('es de prod');
-  if (out.length || onlyTags(r.change)) return out;
-  const rule = Object.hasOwn(RULES, r.type) ? RULES[r.type] : null;
-  return rule ? rule(r.change, conf) : [`el tipo ${r.type} no está en la lista de lo permitido`];
+  if (out.length) return out;
+  if (!ROUTINE_TYPES.includes(r.type)) return [`el tipo ${r.type} no está en la lista de lo permitido`];
+  return onlyTags(r.change) ? out : RULES[r.type](r.change, conf);
 }
 
 function globalReasons(plan, resources) {

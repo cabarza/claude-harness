@@ -1,6 +1,7 @@
 # Plan en PR, de solo lectura (§18, §32 S6). Gestionado por `harness sync`: no editar en el repo.
 # El veredicto de `harness plan-gate` es informativo: el freno está en infra-apply.yml.
 # Deshabilitado hasta vars.INFRA_ENABLED = true. Variables: INFRA_PLAN_ROLE_ARN, INFRA_STATE_BUCKET, AWS_REGION.
+# Con el módulo de presupuesto: INFRA_MONTHLY_BUDGET_USD e INFRA_BUDGET_EMAILS; las define una persona.
 name: infra-plan
 on:
   pull_request:
@@ -27,6 +28,8 @@ jobs:
       TF_VAR_github_owner: ${{ github.repository_owner }}
       TF_VAR_github_owner_id: ${{ github.repository_owner_id }}
       TF_VAR_state_bucket_name: ${{ vars.INFRA_STATE_BUCKET }}
+      TF_VAR_monthly_budget_usd: ${{ vars.INFRA_MONTHLY_BUDGET_USD }}
+      TF_VAR_budget_emails: ${{ vars.INFRA_BUDGET_EMAILS }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

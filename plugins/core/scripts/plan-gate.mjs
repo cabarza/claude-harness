@@ -14,6 +14,9 @@ Clasifica la salida de \`tofu show -json <plan>\`. Salidas (exit):
   error  (1)  plan ilegible, incompleto o de un formato desconocido: no se puede aprobar
   uso    (2)
 
+Con exit 0, la línea «permisos:» dice con qué permisos se aplica: «rutina», o «completos» solo si --approve trae
+el digest de este plan (también sirve para un plan auto que AWS rechazó).
+
 --tree ata el digest al código de infra (git rev-parse HEAD:infra): si cambia, hay que aprobar de nuevo.
 `;
 
@@ -42,13 +45,14 @@ export async function run(argv, ctx) {
     try { plan = JSON.parse(readFileSync(resolve(ctx.cwd, o._[0]), 'utf8')); } catch { throw new PlanError('No pude leer el plan como JSON.'); }
     const { verdict, changes, global } = classifyPlan(plan);
     const hash = digest(plan, o.tree);
-    const approved = verdict === 'human' && o.approve === hash;
+    const approved = o.approve === hash;
     const code = verdict === 'auto' || approved ? 0 : 4;
-    if (o.json) writeJson(ctx.stdout, { verdict, approved, digest: hash, changes, global });
+    const permissions = approved ? 'completos' : code === 0 ? 'rutina' : null;
+    if (o.json) writeJson(ctx.stdout, { verdict, approved, permissions, digest: hash, changes, global });
     else {
-      const head = approved ? 'HUMAN, aprobado por digest' : verdict.toUpperCase();
+      const head = `${verdict.toUpperCase()}${approved ? ', aprobado por digest' : ''}`;
       const lines = changes.map((c) => `- ${c.address} (${c.actions.join('+')}): ${c.reasons.join('; ') || 'permitido'}`);
-      ctx.stdout.write([`### plan-gate: ${head}`, '', `digest: ${hash}`, '', ...(lines.length ? lines : ['Sin cambios.']), ...global.map((g) => `- plan: ${g}`), ''].join('\n'));
+      ctx.stdout.write([`### plan-gate: ${head}`, '', `digest: ${hash}`, ...(permissions ? [`permisos: ${permissions}`] : []), '', ...(lines.length ? lines : ['Sin cambios.']), ...global.map((g) => `- plan: ${g}`), ''].join('\n'));
     }
     return code;
   } catch (e) {

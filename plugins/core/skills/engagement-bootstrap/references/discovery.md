@@ -91,6 +91,6 @@ Archivos que genera el agente en la rama de bootstrap:
 
 Los crea una persona (deny para el agente), con el contenido propuesto en el PR:
 - `CODEOWNERS`, `.github/prod-approvers`.
-- Configuración del repo (squash para features, merge commit para la promoción `develop` → `main`, sin rebase; borrado de ramas al mergear: el discovery dice si falta), GitHub App de release, secretos de CI (`JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN` para `tracker-sync`; idealmente de una cuenta de servicio), roles OIDC (`tofu apply`).
+- Configuración del repo (squash para features, merge commit para la promoción `develop` → `main`, sin rebase; borrado de ramas al mergear: el discovery dice si falta), GitHub App de release, secretos de CI (`JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN` para `tracker-sync`; idealmente de una cuenta de servicio), roles OIDC (`tofu apply`) y, en el repo de infra, las variables `INFRA_*`, incluidos el monto y los correos del presupuesto (se preguntan, no se proponen).
 
 Orden en un proyecto con repos separados (§29): `specs` → `schema` → `api` → `app` → `site` (roles; los nombres reales salen de `harness project`) (el esquema antes que el back, §29 P3).

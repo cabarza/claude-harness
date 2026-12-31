@@ -31,6 +31,7 @@ Primero se descubre, después se propone: el harness **adopta** las convenciones
 11. **Comandos para la persona** (los que corre con `!` o en su terminal): siempre con rutas absolutas (`git -C /ruta/abs/repo ...`), porque su shell no está en el cwd del agente.
 12. **Token del agente** fine-grained, solo los repos del engagement, sin `administration`, `secrets` ni `actions:write`; `workflows: write` solo durante el scaffold.
 13. **Backlog en rebanadas verticales.** Al planificar el proyecto, o al recibir un backlog existente, revisa que las historias sean rebanadas verticales, que el esqueleto andante vaya primero y que los cimientos entren cuando una historia los necesite ([references/backlog-vertical.md](references/backlog-vertical.md)). Si el backlog es horizontal, propone el reordenamiento como tabla; lo aprueba la persona dueña del producto.
+14. **Presupuesto de AWS:** en un repo `tofu`, pregunta a la persona el monto mensual en USD y los correos que reciben los avisos. No propongas ni infieras una cifra, ni uses la de otro proyecto. En la CI van en `INFRA_MONTHLY_BUDGET_USD` e `INFRA_BUDGET_EMAILS`, que crea ella; el comando está en la GUIA §16.
 
 ## Patrón
 Proyecto multirepo de referencia (§29): repos clonados bajo una raíz, uno de ellos como hub de specs. Nombres, rutas y clave son **los del proyecto real**, descubiertos en el discovery y confirmados por la persona (aquí, de ejemplo).
@@ -80,6 +81,7 @@ Repos y packs: `docs` (core), `back` (core + pack-nest), `liquibase` (core + pac
 - [ ] CLAUDE.md ≤ 100 líneas, sin secretos ni datos reales.
 - [ ] El PR de footprint no cambia convenciones del cliente y lista el resultado del discovery.
 - [ ] En greenfield, los archivos protegidos quedan propuestos para la persona.
+- [ ] En un repo `tofu`, el monto y los correos del presupuesto los dio la persona.
 
 ## Errores comunes
 | Error | Corrección |

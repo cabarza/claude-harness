@@ -29,3 +29,10 @@ module "host_role" {
   envs                = local.host_envs
   ecr_repository_arns = values(module.ecr.repository_arns)
 }
+
+module "budget" {
+  source      = "../../modules/budget"
+  project     = var.project
+  monthly_usd = var.monthly_budget_usd
+  emails      = var.budget_emails
+}

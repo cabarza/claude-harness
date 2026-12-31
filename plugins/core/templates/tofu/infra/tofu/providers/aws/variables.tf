@@ -46,3 +46,15 @@ variable "rehearsal" {
   type        = bool
   default     = false
 }
+
+variable "monthly_budget_usd" {
+  description = "Presupuesto mensual de la cuenta, en USD. Lo fija una persona; el agente no lo propone. En la CI llega de INFRA_MONTHLY_BUDGET_USD."
+  type        = number
+  nullable    = false
+}
+
+variable "budget_emails" {
+  description = "Correos que reciben los avisos de gasto. Los fija una persona. En la CI llegan de INFRA_BUDGET_EMAILS (lista JSON)."
+  type        = list(string)
+  nullable    = false
+}

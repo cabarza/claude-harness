@@ -1,6 +1,7 @@
 # Apply de infraestructura (§18, §32 S6). Gestionado por `harness sync`: no editar en el repo.
 # Al mergear a develop, `harness plan-gate` clasifica el plan: lo rutinario de staging se aplica solo; lo demás
 # espera a que una persona apruebe el digest de ese plan exacto (el resumen del job trae el comando).
+# Planifica con permisos de lectura y aplica con los de rutina; el rol completo se usa solo con el digest aprobado.
 # Deshabilitado hasta vars.INFRA_ENABLED = true. workflow_dispatch exige que el workflow esté en la rama por defecto.
 # Variables: INFRA_APPLY_ROLE_ARN, INFRA_STATE_BUCKET, AWS_REGION, INFRA_ALLOW_DESTROY (opcional).
 name: infra-apply
@@ -44,14 +45,19 @@ jobs:
       - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
         with:
           tofu_wrapper: false
-      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      # El rol es el mismo en las tres sesiones: AWS solo permite lo que autorizan el rol y la política de la sesión.
+      - name: Sesión de lectura
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ vars.INFRA_APPLY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
+          managed-session-policies: arn:aws:iam::aws:policy/ReadOnlyAccess
+          inline-session-policy: |
+            {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["kms:Decrypt","secretsmanager:GetSecretValue"],"Resource":"*"}]}
       - name: Init
         run: tofu -chdir=infra/tofu/providers/aws init -input=false -backend-config="bucket=${STATE_BUCKET}" -backend-config="region=${STATE_REGION}"
       - name: Plan guardado
-        run: tofu -chdir=infra/tofu/providers/aws plan -input=false -out=tfplan
+        run: tofu -chdir=infra/tofu/providers/aws plan -input=false -lock=false -out=tfplan
       - name: Publicar el plan y negarse a destruir sin bandera explícita
         run: |
           tofu -chdir=infra/tofu/providers/aws show -no-color tfplan | tail -c 60000 >> "$GITHUB_STEP_SUMMARY"
@@ -73,6 +79,7 @@ jobs:
           node-version: '24'
       - run: echo "$GITHUB_WORKSPACE/.harness-cli/plugins/core/bin" >> "$GITHUB_PATH"
       - name: Clasificar el plan
+        id: gate
         env:
           APROBAR: ${{ inputs.aprobar }}
           REPO: ${{ github.repository }}
@@ -83,10 +90,58 @@ jobs:
           tree="$(git rev-parse HEAD:infra)"
           harness plan-gate "$RUNNER_TEMP/plan.json" --tree "$tree" --approve "${APROBAR:-}" | tee "$RUNNER_TEMP/gate.md" || code=$?
           cat "$RUNNER_TEMP/gate.md" >> "$GITHUB_STEP_SUMMARY"
+          for key in digest permisos; do echo "$key=$(sed -n "/^$key: /{s///p;q}" "$RUNNER_TEMP/gate.md")"; done >> "$GITHUB_OUTPUT"
           if [ "$code" = "4" ]; then
             digest="$(sed -n 's/^digest: //p' "$RUNNER_TEMP/gate.md")"
             { echo; echo "Para aprobar este plan:"; echo "    gh workflow run infra-apply.yml -R $REPO --ref develop -f aprobar=$digest"; } >> "$GITHUB_STEP_SUMMARY"
           fi
           exit "$code"
+      # Lo que plan-gate deja aplicar solo, y nada más. Máximo 2048 caracteres (límite de AWS).
+      - name: Sesión de rutina
+        if: steps.gate.outputs.permisos != 'completos'
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.INFRA_APPLY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          managed-session-policies: arn:aws:iam::aws:policy/ReadOnlyAccess
+          inline-session-policy: |
+            {"Version":"2012-10-17","Statement":[
+            {"Effect":"Allow","Action":[
+            "ssm:PutParameter","ssm:AddTagsToResource","ssm:RemoveTagsFromResource",
+            "logs:CreateLogGroup","logs:PutRetentionPolicy","logs:TagResource","logs:UntagResource",
+            "cloudwatch:PutMetricAlarm","cloudwatch:TagResource","cloudwatch:UntagResource",
+            "sns:CreateTopic","sns:SetTopicAttributes","sns:TagResource","sns:UntagResource"],
+            "NotResource":[
+            "arn:aws:ssm:*:*:*/prod/*","arn:aws:ssm:*:*:*-prod-*","arn:aws:ssm:*:*:*-prod",
+            "arn:aws:logs:*:*:*/prod/*","arn:aws:logs:*:*:*-prod-*","arn:aws:logs:*:*:*-prod","arn:aws:logs:*:*:*-prod:*",
+            "arn:aws:cloudwatch:*:*:*/prod/*","arn:aws:cloudwatch:*:*:*-prod-*","arn:aws:cloudwatch:*:*:*-prod",
+            "arn:aws:sns:*:*:*/prod/*","arn:aws:sns:*:*:*-prod-*","arn:aws:sns:*:*:*-prod"]},
+            {"Effect":"Allow","Action":"route53:ChangeResourceRecordSets","Resource":"*","Condition":{
+            "ForAllValues:StringLike":{"route53:ChangeResourceRecordSetsNormalizedRecordNames":["staging.*","*.staging.*","dev.*","*.dev.*"]},
+            "ForAllValues:StringEquals":{"route53:ChangeResourceRecordSetsRecordTypes":["A","AAAA","CNAME"],"route53:ChangeResourceRecordSetsActions":["CREATE","UPSERT"]}}},
+            {"Effect":"Allow","Action":"s3:PutObject","Resource":"arn:aws:s3:::${{ vars.INFRA_STATE_BUCKET }}/*"},
+            {"Effect":"Allow","Action":"s3:DeleteObject","Resource":"arn:aws:s3:::${{ vars.INFRA_STATE_BUCKET }}/*.tflock"},
+            {"Effect":"Allow","Action":["kms:Decrypt","kms:GenerateDataKey"],"Resource":"*","Condition":{"StringLike":{"kms:ViaService":"s3.*.amazonaws.com"}}}]}
+      - name: Sesión completa
+        if: steps.gate.outputs.permisos == 'completos'
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.INFRA_APPLY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
       - name: Apply del plan
+        id: apply
         run: tofu -chdir=infra/tofu/providers/aws apply -input=false tfplan
+      - name: Explicar un rechazo de AWS
+        if: failure() && steps.apply.outcome == 'failure' && steps.gate.outputs.permisos != 'completos'
+        env:
+          DIGEST: ${{ steps.gate.outputs.digest }}
+          REPO: ${{ github.repository }}
+        run: |
+          {
+            echo "### El apply falló con los permisos de rutina"
+            echo
+            echo "Si el error es de permisos (AccessDenied), revisa el plan y apruébalo para aplicarlo con el rol completo:"
+            echo "    gh workflow run infra-apply.yml -R $REPO --ref develop -f aprobar=$DIGEST"
+            echo
+            echo "Si alcanzó a aplicarse una parte, el plan cambió: esa corrida entrega un digest nuevo para aprobar."
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { deflateRawSync } from 'node:zlib';
 import { changeOfBranch, collectRepo } from '../../plugins/core/lib/metrics/github.mjs';
 
 const ok = (data) => ({ status: 0, stdout: typeof data === 'string' ? data : JSON.stringify(data), stderr: '' });
@@ -131,4 +132,63 @@ test('una falla real no desaparece al relanzar con el servidor apagado', () => {
 test('un despliegue correcto no pide el log', () => {
   const r = deployOf(job('staging', 'success'));
   assert.deepEqual([r.deploy.ok, r.deploy.reached, r.askedLog], [true, null, false]);
+});
+
+/** Zip mínimo, como el que entrega GitHub: tamaños solo en el directorio central. */
+function zip(files) {
+  const locals = []; const central = []; let at = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const data = deflateRawSync(Buffer.from(text));
+    const l = Buffer.alloc(30); l.writeUInt32LE(0x04034b50, 0); l.writeUInt16LE(8, 6); l.writeUInt16LE(8, 8); l.writeUInt16LE(name.length, 26);
+    const c = Buffer.alloc(46); c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(8, 10); c.writeUInt32LE(data.length, 20); c.writeUInt32LE(text.length, 24); c.writeUInt16LE(name.length, 28); c.writeUInt32LE(at, 42);
+    locals.push(l, Buffer.from(name), data); central.push(c, Buffer.from(name));
+    at += 30 + name.length + data.length;
+  }
+  const dir = Buffer.concat(central);
+  const end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(Object.keys(files).length, 10); end.writeUInt32LE(dir.length, 12); end.writeUInt32LE(at, 16);
+  return Buffer.concat([...locals, dir, end]);
+}
+const junit = (cases) => zip({ 'reports/junit.xml': `<testsuite>${Object.entries(cases).map(([n, bad]) => `<testcase name="${n}">${bad ? '<failure/>' : ''}</testcase>`).join('')}</testsuite>` });
+
+/** Corrida de CI relanzada: un elemento por intento, {junit, conclusion, steps, expired}. */
+function rerun(attempts, extra = {}) {
+  const seen = [];
+  const at = (n, min) => `2026-01-0${n}T10:0${min}:00Z`;
+  const r = collectRepo((args, opts) => {
+    if (args[0] === 'pr') return ok([]);
+    seen.push(args[1]);
+    const zipOf = /artifacts\/(\d+)\/zip$/.exec(args[1]);
+    if (zipOf) { assert.equal(opts?.binary, true); const a = attempts[zipOf[1] - 1]; return a.junit === 'roto' ? { status: 0, stdout: Buffer.from('no es un zip') } : { status: 0, stdout: a.junit }; }
+    const one = /runs\/20\/attempts\/(\d+)(\/jobs)?/.exec(args[1]);
+    if (one?.[2]) return ok({ jobs: [{ conclusion: 'failure', steps: attempts[one[1] - 1].steps ?? [{ name: 'Run task ci', conclusion: 'failure' }] }] });
+    if (one) return ok({ run_started_at: at(one[1], 0), conclusion: attempts[one[1] - 1].conclusion ?? (Number(one[1]) === attempts.length ? 'success' : 'failure') });
+    if (args[1].includes('/runs/20/artifacts')) return ok({ artifacts: attempts.flatMap((a, i) => (a.junit ? [{ id: i + 1, name: 'junit', expired: Boolean(a.expired), created_at: at(i + 1, 5) }] : [])).reverse() });
+    return ok(JSON.stringify(run(20, 'ci', { attempt: attempts.length, ...extra })));
+  }, 'o/api', { key: 'PROJ', role: 'api' });
+  return { flaky: r.ci[0].flaky, notes: r.notes, errors: r.errors, calls: seen.length };
+}
+const good = { junit: junit({ a: false, b: false }) };
+
+test('flaky: la misma prueba falla y después pasa', () => {
+  const r = rerun([{ junit: junit({ a: true, b: false }) }, good]);
+  assert.deepEqual(r.flaky, { tests: ['a'], unread: false });
+  assert.deepEqual([r.notes, r.errors], [[], []]);
+});
+test('flaky: relanzada por otra cosa no cuenta (sin pruebas fallidas, o sin llegar a correrlas)', () => {
+  assert.equal(rerun([good, good]).flaky, null);
+  assert.equal(rerun([{ steps: [{ name: 'checkout', conclusion: 'failure' }, { name: 'Run task ci', conclusion: 'skipped' }] }, good]).flaky, null);
+  assert.equal(rerun([{ conclusion: 'cancelled' }, good]).flaky, null);
+});
+test('flaky: un JUnit vencido, ausente o ilegible cuenta y se avisa', () => {
+  for (const first of [{ ...good, expired: true }, {}, { junit: 'roto' }, { junit: zip({ 'reports/otro.txt': 'x' }) }, { junit: junit({ 'no aparece después': true }) }]) {
+    const r = rerun([first, good]);
+    assert.deepEqual(r.flaky, { tests: [], unread: true });
+    assert.match(r.notes[0], /corrida 20/);
+  }
+  assert.equal(rerun([{ junit: junit({ a: true }) }, {}]).flaky.unread, true);
+});
+test('flaky: un solo intento o sin terminar en verde no hace llamadas extra', () => {
+  assert.equal(rerun([good]).calls, 1);
+  const red = rerun([{ junit: junit({ a: true }) }, { junit: junit({ a: true }) }], { conclusion: 'failure' });
+  assert.deepEqual([red.calls, red.flaky], [1, null]);
 });

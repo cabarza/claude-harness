@@ -4,9 +4,11 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { resolveBase, git } from '../lib/git.mjs';
+import { isTestFile } from '../lib/policy.mjs';
 import { parseCli, UsageError, writeJson, matchGlob } from './_util.mjs';
 import { planRows, expandScenarios, ticketKey } from '../lib/plan.mjs';
 import { infraRisks } from '../lib/infra-merge.mjs';
+import { quarantineKeys } from '../lib/quarantine.mjs';
 import { codeHash, readEvidence, readE2eEvidence, readMutationEvidence, isEvidence } from '../lib/evidence.mjs';
 import { changedRanges, codeOutsideSrc, calibrationCount, scoreOf, CALIBRATION, MIN_MUTANTS, MIN_SCORE } from '../lib/mutation.mjs';
 
@@ -41,6 +43,7 @@ Con \`e2e: required\` en .harness/client.yaml de la base, padre → develop exig
 para el código de HEAD y sin casos fallidos; en un hijo, los escenarios que solo prueba e2e/ se difieren al padre.
 Con \`mutation: required\` en la base, padre → develop de tier medio o alto exige la evidencia de \`harness mutation run\`
 para el código de HEAD, con ${MIN_SCORE} % o más; los primeros ${CALIBRATION} PR solo avisan.
+Un PR que agrega o renueva una cuarentena (\`harness quarantine\`) es human.
 Un hijo que solo cambia el contrato (contracts/**, YAML o JSON) difiere sus escenarios sin test al padre.
 En un repo con infra/tofu el bot solo mergea recursos y data de AWS, variables, locals, outputs, llamadas a módulos
 locales, *.tfvars y documentación. .github/**, proveedores, backend y cualquier otro archivo de infra/ son human (S6).
@@ -152,6 +155,14 @@ function judgeMutation(cwd, base, id, tier) {
   return seen < CALIBRATION ? yes(`${low} No bloquea: calibración (${seen} de ${CALIBRATION} PR ya integrados).`) : no(low);
 }
 
+/** Cuarentenas que el PR agrega o renueva: las que están en HEAD y no, iguales, en la base. */
+function newQuarantines(cwd, base, files) {
+  const from = (git(['merge-base', base, 'HEAD'], { cwd, allowFail: true }) ?? '').trim() || base;
+  const at = (ref) => files.filter(isTestFile).flatMap((f) => quarantineKeys(f, git(['show', `${ref}:${f}`], { cwd, allowFail: true }) ?? ''));
+  const known = new Set(at(from).map((q) => q.key));
+  return at('HEAD').filter((q) => !known.has(q.key)).map((q) => q.mark);
+}
+
 const capture = async (fn, argv, cwd, env) => {
   let out = '';
   const code = await fn(argv, { cwd, env, stdout: { write: (s) => { out += s; } }, stderr: { write: (s) => { out += s; } } });
@@ -256,6 +267,9 @@ export async function evaluate(o, ctx) {
   // test-integrity con los labels del PR (los pone una persona)
   const ti = json((await capture(runIntegrity, ['--base', base, '--json'], ctx.cwd, { ...ctx.env, CI: 'true', HARNESS_PR: '1', HARNESS_LABELS: labels.join(',') })).out);
   add('test-integrity', Boolean(ti?.ok), ti?.ok ? 'Sin tests debilitados.' : `Violaciones: ${(ti?.violations ?? [{ detail: 'no se pudo ejecutar' }]).map((v) => (v.rule ? `${v.rule} en ${v.path}` : v.detail)).slice(0, 4).join('; ')}`);
+
+  const quarantined = newQuarantines(ctx.cwd, base, files);
+  if (quarantined.length) add('cuarentena', false, `Desactiva pruebas inestables; lo aprueba una persona: ${quarantined.slice(0, 5).map((m) => `${m.file} «${m.name ?? '?'}» (${m.issue ?? 'sin ticket'}, hasta ${m.until ?? '?'})`).join('; ')}.`, 'human');
 
   // Escenarios del PR con test en verde (no aplica al repo de specs)
   if (!inHub) {

@@ -202,6 +202,11 @@ describe('tests bloqueados (§19)', () => {
     assert.equal(decision('harness lock-tests remove src/a.test.ts', ctx({ isSubagent: true })), 'deny');
     assert.equal(decision('node plugins/core/bin/harness.mjs lock-tests add x.test.ts', ctx({ isSubagent: true })), 'deny');
   });
+  test('un subagente tampoco pone ni quita cuarentenas', () => {
+    assert.equal(decision('harness quarantine add --file a.test.ts --name x --issue PROJ-1', ctx({ isSubagent: true })), 'deny');
+    assert.equal(decision('harness quarantine list', ctx({ isSubagent: true })), null);
+    assert.equal(decision('harness quarantine add --file a.test.ts --name x --issue PROJ-1'), null);
+  });
   test('el orquestador sí puede', () => assert.equal(decision('harness lock-tests add src/a.test.ts'), null));
   test('un subagente puede listar', () => assert.equal(decision('harness lock-tests list', ctx({ isSubagent: true })), null));
 });

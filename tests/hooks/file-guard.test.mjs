@@ -58,8 +58,19 @@ describe('migraciones destructivas (§4)', () => {
 
 describe('integridad de tests (§19)', () => {
   test('deny añadir .only', () => assert.equal(ev('Edit', { file_path: p('src/login.test.ts'), old_string: "it('SC", new_string: "it.only('SC" }), 'deny'));
-  test('deny .skip sin issue', () => assert.equal(ev('Edit', { file_path: p('src/login.test.ts'), old_string: "it('SC", new_string: "it.skip('SC" }), 'deny'));
-  test('allow .skip con issue en la línea', () => assert.equal(ev('Edit', { file_path: p('src/login.test.ts'), old_string: "it('SC-PROJ-1-1 login ok', () => {});", new_string: "it.skip('SC-PROJ-1-1 login ok', () => {}); // PROJ-77 flaky" }), null));
+  const skip = (line) => evaluateFileTool('Edit', { file_path: p('src/login.test.ts'), old_string: "it('SC-PROJ-1-1 login ok', () => {});", new_string: line }, { cwd: repo.dir });
+  test('deny .skip sin cuarentena, aunque tenga ticket, y dice qué comando usar', () => {
+    for (const line of ["it.skip('SC-PROJ-1-1 login ok', () => {});", "it.skip('SC-PROJ-1-1 login ok', () => {}); // PROJ-77 flaky"]) {
+      const r = skip(line);
+      assert.equal(r.decision, 'deny');
+      assert.match(r.reasons.join(), /harness quarantine add/);
+    }
+  });
+  test('allow .skip con cuarentena', () => assert.equal(skip("it.skip('SC-PROJ-1-1 login ok', () => {}); // @quarantine PROJ-77 2027-01-11").decision, null));
+  test('.todo: basta el ticket', () => {
+    assert.equal(skip("it.todo('SC-PROJ-1-1 login ok'); // PROJ-77").decision, null);
+    assert.equal(skip("it.todo('SC-PROJ-1-1 login ok');").decision, 'deny');
+  });
   test('deny @Disabled en Java sin issue', () => assert.equal(ev('Write', { file_path: p('src/test/java/LoginTest.java'), content: '@Disabled\nclass LoginTest {}' }), 'deny'));
   test('deny editar test bloqueado', () => assert.equal(ev('Edit', { file_path: p('src/locked.test.ts'), old_string: 'SC', new_string: 'SC' }), 'deny'));
   test('deny bajar umbral de cobertura', () => assert.equal(ev('Edit', { file_path: p('vitest.config.ts'), old_string: 'lines: 80', new_string: 'lines: 50' }), 'deny'));

@@ -32,6 +32,10 @@ tasks:
     desc: Integración con Testcontainers (Postgres real)
     cmds:
       - 'pnpm run --if-present test:int --ci'
+  test:repeat:
+    desc: Repite pruebas en busca de inestables (lo corre `harness flaky check`; no corre en la CI)
+    cmds:
+      - node scripts/test-repeat.mjs
   mutation:
     desc: Mutation testing de las líneas cambiadas (lo corre `harness mutation run`; no corre en la CI)
     env:

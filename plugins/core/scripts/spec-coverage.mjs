@@ -36,15 +36,22 @@ function attrs(src) {
   return out;
 }
 
-/** Parser JUnit mínimo: [{name, classname, status: passed|failed|skipped}]; con `time`, también `seconds`. */
-export function parseJUnit(xml, { time = false } = {}) {
-  const clean = String(xml).replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '').replace(/<!--[\s\S]*?-->/g, '');
+/** Texto de la primera falla de un caso, sin colores de terminal. */
+function failureText(body) {
+  const [, open, inner = ''] = /<(?:failure|error)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:failure|error)\s*>)/.exec(body) ?? [];
+  return (decodeXml(inner).trim() || attrs(open ?? '').message || '').replace(/\x1b\[[0-9;]*m/g, '').trim();
+}
+
+/** Parser JUnit mínimo: [{name, classname, status: passed|failed|skipped}]; con `time`, también `seconds`; con `detail`, `error`. */
+export function parseJUnit(xml, { time = false, detail = false } = {}) {
+  const escape = (_, text) => (detail ? text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') : '');
+  const clean = String(xml).replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, escape).replace(/<!--[\s\S]*?-->/g, '');
   const cases = [];
   for (const m of clean.matchAll(/<testcase\b([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase\s*>)/g)) {
     const a = attrs(m[1]);
     const body = m[2] ?? '';
     const status = /<(failure|error)\b/.test(body) ? 'failed' : /<skipped\b/.test(body) ? 'skipped' : 'passed';
-    cases.push({ name: a.name ?? '', classname: a.classname ?? '', status, ...(time ? { seconds: Number(a.time) || 0 } : {}) });
+    cases.push({ name: a.name ?? '', classname: a.classname ?? '', status, ...(time ? { seconds: Number(a.time) || 0 } : {}), ...(detail && status === 'failed' ? { error: failureText(body) } : {}) });
   }
   return cases;
 }

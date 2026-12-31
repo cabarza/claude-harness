@@ -335,6 +335,9 @@ function harnessRule({ argv }, ctx) {
   if (argv[idx + 1] === 'lock-tests' && ctx.isSubagent && argv.slice(idx + 2).some((a) => ['add', 'remove', 'unlock', 'clear'].includes(a))) {
     return deny('Solo el orquestador gestiona los tests bloqueados; un subagente no puede desbloquearlos (§19).');
   }
+  if (argv[idx + 1] === 'quarantine' && ctx.isSubagent && argv.slice(idx + 2).some((a) => ['add', 'remove'].includes(a))) {
+    return deny('Solo el orquestador pone o quita cuarentenas; un subagente las propone (§19).');
+  }
   if (argv[idx + 1] === 'secrets') return secretsRule(argv.slice(idx + 2));
   if (argv[idx + 1] === 'env') return envRule(argv.slice(idx + 2));
   if (argv[idx + 1] === 'promote' && argv.slice(idx + 2).includes('deploy')) return deny('`harness promote deploy` lo corre release-deploy.yml cuando una persona mergea el PR del release.');

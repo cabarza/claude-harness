@@ -39,4 +39,4 @@ La carga `/review` cuando el diff toca el repo con rol `api`. Incluye los ítems
 - [ ] Cada `SC-*` afectado tiene un test que lo nombra.
 - [ ] Integración con Testcontainers (Postgres con el changelog real), no con Prisma simulado.
 - [ ] Hay tests negativos: 400 por campo extra, 401 sin token, 403/404 por recurso ajeno, 429 por rate limit.
-- [ ] Sin `.only`, `.skip` sin issue, ni umbrales rebajados (lo bloquea `test-integrity`).
+- [ ] Sin `.only`, `.skip` sin cuarentena, ni umbrales rebajados (lo bloquea `test-integrity`).

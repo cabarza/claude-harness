@@ -43,6 +43,15 @@ describe('pathAllowed: resultados que Claude Code guarda de la propia sesión', 
     assert.ok(pathAllowed(result, profile, env, root, read));
     assert.ok(pathAllowed(project('/work/acme/repo', 's', 'tool-results'), profile, env, '/work/acme/repo', read));
   });
+  test('sesión abierta en una carpeta entre la raíz y el repo: un agente que trabaja en el repo lee sus resultados', () => {
+    const cwd = '/work/acme/repos/api/.claude/worktrees/x';
+    assert.ok(pathAllowed(project('/work/acme/repos', 's', 'tool-results', 'x.txt'), profile, env, cwd, read));
+    assert.ok(pathAllowed(mem('/work/acme/repos'), profile, env, cwd));
+    assert.ok(!pathAllowed(project('/work/acme/repos', 's', 'tool-results', 'x.txt'), profile, env, cwd), 'solo lectura');
+    for (const dir of ['/work', '/work/acme/repos/web', '/work/acme-otro']) {
+      assert.ok(!pathAllowed(project(dir, 's', 'tool-results', 'x.txt'), profile, env, cwd, read), dir);
+    }
+  });
   test('no se escriben, y lo demás sigue bloqueado', () => {
     assert.ok(!pathAllowed(result, profile, env, root));
     for (const p of [

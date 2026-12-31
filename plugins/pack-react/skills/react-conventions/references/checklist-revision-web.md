@@ -34,4 +34,4 @@ La carga `/review` cuando el diff toca código que corre en navegador. Los ítem
 
 ## Tests
 - [ ] Unit con Testing Library + MSW generado; E2E con `getByTestId`.
-- [ ] Cada escenario nombra su `SC-*`; sin `.only` ni `.skip` sin issue.
+- [ ] Cada escenario nombra su `SC-*`; sin `.only` ni `.skip` sin cuarentena.

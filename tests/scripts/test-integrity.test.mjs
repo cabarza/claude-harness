@@ -111,6 +111,25 @@ describe('harness test-integrity: cuarentena', () => {
     }
   });
 
+  test('una marca que no es un comentario, incompleta o en código que no se entiende no sirve', async () => {
+    for (const l of ["it.skip('x // @quarantine', f);", `const s = "it.skip('c') ${mark()}";`, "it.skip('x', f); // @quarantine PROJ-77", `if (x) /\`/.test(y);\nit.skip('x', f); // @quarantine PROJ-1 2099-01-01`]) {
+      assert.ok((await added(l)).includes('skip-sin-cuarentena'), l);
+    }
+  });
+
+  test('declarar una prueba con test.skip no es un skip condicional', async () => {
+    for (const l of ['test.skip(NAME, f); // PROJ-1', "test.skip( // PROJ-1\n  'inestable', f);", 'test.skip(NAME, async () => { ok(); }); // PROJ-1']) assert.deepEqual(await added(l), ['skip-sin-cuarentena'], l);
+  });
+
+  test('skips condicionales normales de Playwright pasan con ticket, también en varias líneas', async () => {
+    for (const l of ["test.skip(\n  browserName === 'firefox',\n  'PROJ-1 no soportado',\n);", 'if (isMobile) test.skip(); // PROJ-1', "test.skip(({ isMobile }) => isMobile, 'PROJ-1');", 'test.describe.skip; context.repo.skip(10);']) assert.deepEqual(await added(l), [], l);
+  });
+
+  test('líneas que empiezan con ++ y rutas con tildes no esconden un cambio', async () => {
+    assert.ok((await added("++ i;\nit.skip('x', f); // PROJ-1")).includes('skip-sin-cuarentena'));
+    assert.ok((await added("it.skip('x', f); // PROJ-1", 'src/año.spec.ts')).includes('skip-sin-cuarentena'));
+  });
+
   test('prueba bloqueada: acepta solo poner, renovar o quitar la marca', async () => {
     const f = 'src/a.spec.ts';
     const on = "it('SC-PROJ-1-5 a', () => {\n  expect(1).toBe(1);\n});\n";

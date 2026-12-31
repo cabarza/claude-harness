@@ -554,7 +554,8 @@ harness quarantine remove --file test/pedidos.int-spec.ts --name "SC-PROJ-126-4"
 - El merge bot te deja siempre el PR que la agrega o la renueva.
 - **Cuando vence**, `test-integrity` falla en todos los PR del repo. Arréglala y usa `remove`; para renovarla, `remove` y después `add`.
 - Un repo cuya CI no corre `harness test-integrity` solo ve el vencimiento en el merge bot. Agrégalo a su CI.
-- Un `.skip` nuevo sin esta marca no pasa, aunque tenga ticket. Los que ya existían no se tocan.
+- Un `.skip` nuevo sin esta marca no pasa, aunque tenga ticket. Los que ya existían no se tocan. Un skip condicional de Playwright (`test.skip(isMobile, 'PROJ-9 …')`) solo necesita el ticket.
+- Si Prettier baja la marca a la línea siguiente, sigue valiendo.
 
 **Adoptarlo en un repo:** la plantilla `nest` ya lo trae. En uno que ya existe con Jest, copia `scripts/test-repeat.mjs` de la plantilla, instala `jest-junit` y agrega la tarea `test:repeat`. Con otra herramienta, la tarea recibe:
 

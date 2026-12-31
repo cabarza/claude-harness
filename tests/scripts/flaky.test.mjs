@@ -10,14 +10,15 @@ import { tmpRepo } from '../helpers/tmp-repo.mjs';
 import { fakeCtx } from '../helpers/fake-ctx.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'harness-flaky-'));
-const repo = tmpRepo({ files: { 'src/a.spec.ts': "it('SC-PROJ-1-5 cierra', f);\nit('otra', f);\nit.each([1])('SC-PROJ-1-6 caso %s fin', f);\n" } });
+const repo = tmpRepo({ files: { 'src/a.spec.ts': "describe('x', () => {\nit('SC-PROJ-1-5 cierra', f);\nit('otra', f);\nit.each([1])('SC-PROJ-1-6 caso %s fin', f);\n});\n" } });
 after(() => { rmSync(root, { recursive: true, force: true }); repo.cleanup(); });
 
 const xml = (cases) => `<testsuite>${cases.map(([name, error]) => `<testcase classname="x ${name}" name="x ${name}">${error ? `<failure>${error}</failure>` : ''}</testcase>`).join('')}</testsuite>`;
 const OK = xml([['SC-PROJ-1-5 cierra'], ['otra']]);
 const BAD = xml([['SC-PROJ-1-5 cierra', 'Error: Expected: 1&#10;Received: 2'], ['otra']]);
 const put = (s) => `echo '${s}' > "$HARNESS_TEST_REPORTS/junit.xml"`;
-const LOAD = 'ps -eo args | grep -q "[h]arness-carga"';
+// Solo la carga de esta medición: puede haber otra corriendo en la máquina.
+const LOAD = 'ps -o args= --ppid $PPID | grep -q "[h]arness-carga"';
 let n = 0;
 /** PATH con un `task` falso: $N es el número de corrida. */
 function env(script, { list = '* test:repeat:', docker = 'exit 1' } = {}) {
@@ -112,6 +113,17 @@ describe('harness flaky check', () => {
   });
   test('si no se reproduce, dice qué tan seguido podría fallar igual', async () => {
     assert.match((await go(put(OK), { argv: [...ARGS.slice(0, 5), '--times', '12'] })).out, /menos de 1 de cada 4 corridas/);
+  });
+  test('solo cuenta la prueba pedida, no otras con un nombre parecido', async () => {
+    const no = await go(put(xml([['no SC-PROJ-1-5 cierra nunca'], ['SC-PROJ-1-5 cierra más']])));
+    assert.equal(no.code, 2);
+    const other = await go(`if [ $N = 9 ]; then ${put(xml([['SC-PROJ-1-5 cierra'], ['SC-PROJ-1-5 cierra en otro archivo', 'x']]))}; exit 1; else ${put(OK)}; fi`);
+    assert.equal(other.code, 0, other.out);
+  });
+  test('la prueba pasa pero la tarea falla sin otra explicación: no cuenta como aprobada', async () => {
+    const r = await go(`${put(OK)}; echo "falló afterAll"; exit 1`);
+    assert.equal(r.code, 2);
+    assert.match(r.err, /falló afterAll/);
   });
   test('it.each: busca por la parte fija del nombre', async () => {
     const r = await go(put(xml([['SC-PROJ-1-6 caso 1 fin']])), { argv: [...ARGS.slice(0, 4), 'SC-PROJ-1-6', '--times', '1'] });

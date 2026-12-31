@@ -3,8 +3,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { git, resolveBase, diffAgainst, changedFiles, parseDiff } from '../lib/git.mjs';
-import { isTestFile, isThresholdConfig, focusViolations, skipViolations, needsQuarantine, loweredThresholds } from '../lib/policy.mjs';
-import { dayOf, onlyQuarantine, problems, scan, MAX_DAYS } from '../lib/quarantine.mjs';
+import { isTestFile, isThresholdConfig, focusViolations, loweredThresholds } from '../lib/policy.mjs';
+import { dayOf, onlyQuarantine, problems, scan, skipViolations, MAX_DAYS } from '../lib/quarantine.mjs';
 
 const HELP = `Uso: harness test-integrity [--base <ref>] [--labels a,b] [--strict] [--json]
 
@@ -52,7 +52,7 @@ export function analyze({ files, diff, readBase, readHead, labels = [] }) {
     const d = diff[f.path] ?? { added: [], removed: [] };
     if (isTestFile(f.path)) {
       for (const l of focusViolations(d.added)) violations.push({ rule: 'focus', path: f.path, detail: l.trim() });
-      for (const l of skipViolations(d.added)) violations.push({ rule: needsQuarantine(l) ? 'skip-sin-cuarentena' : 'skip-sin-issue', path: f.path, detail: l.trim() });
+      for (const v of skipViolations(f.path, readHead(f.path), d.added)) violations.push({ rule: v.quarantine ? 'skip-sin-cuarentena' : 'skip-sin-issue', path: f.path, detail: v.line.trim() });
     }
     if (isThresholdConfig(f.path) && f.status !== 'A') {
       const before = readBase(f.path);

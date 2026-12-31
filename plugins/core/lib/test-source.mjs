@@ -30,7 +30,7 @@ function classify(text) {
       const e = until(c === '"' ? /"(?:[^"\\\n]|\\[\s\S])*"/y : /'(?:[^'\\\n]|\\[\s\S])*'/y);
       if (e !== -1) { paint(e, TEXT); prev = c; continue; }
     }
-    if (c === '/' && (prev === '' || /(?:[(,=:[!&|?{};+*%~^]|=>|\b(?:return|typeof|case|in|of|void))$/.test(prev))) {
+    if (c === '/' && text[i + 1] !== '>' && (prev === '' || /(?:[(,=:[!&|?{};+*%~^]|=>|\b(?:return|typeof|case|in|of|void))$/.test(prev))) {
       const e = until(/\/(?:[^/\\\n[]|\\.|\[(?:[^\]\\\n]|\\.)*\])+\/\w*/y);
       if (e !== -1) { paint(e, TEXT); prev = '/x/'; continue; }
     }
@@ -44,27 +44,40 @@ function classify(text) {
 }
 
 const OPEN = { '(': ')', '<': '>' };
-const MODIFIERS = new Set(['skip', 'only', 'concurrent', 'sequential', 'failing', 'fails', 'fixme', 'todo', 'each']);
-const CALL_RE = /(?<![\w$.])(x?(?:it|test)|fit)((?:\s*\.\s*\w+)*)/g;
+const MODIFIERS = new Set(['skip', 'only', 'concurrent', 'sequential', 'serial', 'parallel', 'failing', 'fails', 'fixme', 'todo', 'each', 'describe']);
+const CALL_RE = /(?<![\w$.])(x?(?:it|test|describe|context)|suite|fit|fdescribe|fcontext)((?:\s*\.\s*\w+)*)/g;
+const unescape = (s) => s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\(["'`\\])/g, '$1');
 
 /**
- * Pruebas del texto: [{ keyword, mods, start, line, name }]. `start` es la posición de la palabra clave y `name`
- * es null si el nombre no es un texto literal.
+ * Lee un archivo de pruebas JS/TS. `calls` son sus it/test/describe:
+ *   { keyword, mods, start, end, line, group, name, path, disabled, conditional }
+ * `name` es null si el nombre no es un texto literal; `path`, los describe que la contienen; `conditional`, un skip de
+ * Playwright con condición (`test.skip(cond, 'motivo')` o `if (cond) test.skip()`), que no declara una prueba.
  */
-export function findTests(text) {
+export function readSource(text) {
   const kind = classify(text);
   const skipSpace = (i) => { while (i < text.length && (kind[i] === COMMENT || (kind[i] === CODE && /\s/.test(text[i])))) i++; return i; };
-  const close = (i) => {
+  /** Fin de lo que se abre en `i`; anota en `commas` las comas de primer nivel. */
+  const close = (i, commas = []) => {
     const [a, b] = [text[i], OPEN[text[i]]];
     let depth = 0;
+    let inner = 0;
     for (; i < text.length; i++) {
+      if (kind[i] === TEMPLATE) { continue; }
       if (kind[i] !== CODE) continue;
-      if (text[i] === a) depth++;
-      else if (text[i] === b && !(b === '>' && text[i - 1] === '=') && --depth === 0) return i + 1;
+      const c = text[i];
+      if (c === '[' || c === '{') inner++;
+      else if (c === ']' || c === '}') inner--;
+      if (c === a) depth++;
+      else if (c === b && !(b === '>' && text[i - 1] === '=') && --depth === 0) return i + 1;
+      else if (c === ',' && depth === 1 && inner === 0) commas.push(i);
     }
     return -1;
   };
-  const out = [];
+  const starts = [0];
+  for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) starts.push(i + 1);
+  const lineOf = (index) => { let [lo, hi] = [0, starts.length]; while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (starts[mid] <= index) lo = mid; else hi = mid; } return lo + 1; };
+  const calls = [];
   for (const m of text.matchAll(CALL_RE)) {
     if (kind[m.index] !== CODE) continue;
     const mods = m[2].split('.').map((s) => s.trim()).filter(Boolean);
@@ -78,21 +91,34 @@ export function findTests(text) {
       i = skipSpace(i);
     }
     if (text[i] !== '(' || kind[i] !== CODE) continue;
-    i = skipSpace(i + 1);
-    const lit = /^(["'`])((?:\\[\s\S]|(?!\1)[^\\])*)\1/.exec(text.slice(i, i + 2000));
-    out.push({
-      keyword: m[1], mods, start: m.index, line: text.slice(0, m.index).split('\n').length,
-      name: kind[i] !== CODE && lit ? lit[2].replace(/\\(["'`])/g, '$1') : null,
+    const commas = [];
+    const end = close(i, commas);
+    if (end === -1) continue;
+    const first = skipSpace(i + 1);
+    const lit = /^(["'`])((?:\\[\s\S]|(?!\1)[^\\])*)\1/.exec(text.slice(first, first + 2000));
+    const literal = kind[first] === TEXT || kind[first] === TEMPLATE;
+    const disabled = m[1].startsWith('x') || mods.includes('skip') || mods.includes('fixme');
+    const second = commas.length ? skipSpace(commas[0] + 1) : end - 1;
+    let before = m.index - 1;
+    while (before >= 0 && /[ \t]/.test(text[before])) before--;
+    const guarded = first === end - 1 && text[before] === ')';
+    const conditional = disabled && m[1] === 'test' && !mods.includes('each') && (guarded || (first < end - 1 && !literal && !/^true\b/.test(text.slice(first, first + 5))
+      && (second >= end - 1 || kind[second] === TEXT || kind[second] === TEMPLATE)));
+    calls.push({
+      keyword: m[1], mods, start: m.index, end, line: lineOf(m.index), endLine: lineOf(end - 1), disabled, conditional,
+      group: /describe|context|suite/.test(m[1]) || mods.includes('describe'), name: literal && lit ? unescape(lit[2]) : null,
     });
   }
-  return out;
+  const groups = calls.filter((c) => c.group);
+  for (const c of calls) c.path = groups.filter((g) => g.start < c.start && c.end <= g.end).map((g) => g.name ?? '');
+  return {
+    calls, tests: calls.filter((c) => !c.group && !c.conditional),
+    isComment: (index) => kind[index] === COMMENT,
+    inside: (index) => index < text.length && kind[index] !== CODE && kind[index] !== COMMENT,
+  };
 }
 
-/** `isComment(i)`: ¿es un comentario? `inside(i)`: ¿cae dentro de un texto o una plantilla? */
-export function reader(text) {
-  const kind = classify(text);
-  return { isComment: (index) => kind[index] === COMMENT, inside: (index) => index < text.length && kind[index] !== CODE && kind[index] !== COMMENT };
-}
+export const findTests = (text) => readSource(text).tests;
 
 const MARK_RE = /\/\/\s*@quarantine\b([^\r\n]*)/;
 export const ISSUE_RE = /^(?:[A-Z][A-Z0-9]+-\d+|#\d+)$/;
@@ -108,9 +134,3 @@ export function parseMark(line) {
 }
 
 export const markIndex = (line) => MARK_RE.exec(line)?.index ?? -1;
-export const dropMark = (line) => line.replace(/ ?\/\/\s*@quarantine\b[^\r\n]*/, '');
-
-/** La línea sin la marca y sin el `.skip` de la prueba. */
-export function stripMark(line) {
-  return dropMark(line).replace(/(?<![\w$.])((?:it|test)(?:\.concurrent)?)\.skip\b/, '$1');
-}

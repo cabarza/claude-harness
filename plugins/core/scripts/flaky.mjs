@@ -48,11 +48,11 @@ export function judge(runs) {
 function startLoad() {
   const code = 'const p = process.ppid; for (;;) { const end = Date.now() + 200; while (Date.now() < end); if (process.ppid !== p) process.exit(); }';
   const kids = Array.from({ length: Math.max(1, availableParallelism() - 1) }, () => spawn(process.execPath, ['-e', code, 'harness-carga'], { stdio: 'ignore' }));
+  const gone = kids.map((k) => new Promise((ok) => { k.on('error', ok); k.on('exit', ok); }));
   for (const k of kids) {
-    k.on('error', () => {});
     try { setPriority(k.pid, 19); } catch { /* sin prioridad baja también sirve */ }
   }
-  return () => kids.forEach((k) => k.kill('SIGKILL'));
+  return () => { kids.forEach((k) => k.kill('SIGKILL')); return Promise.all(gone); };
 }
 
 /** IDs de contenedores de cada motor disponible. */
@@ -63,8 +63,21 @@ function containers(env) {
   return new Set([...list('docker', ['context', 'ls', '-q']).flatMap((c) => list('docker', ['--context', c, ...format])), ...list('podman', format)]);
 }
 
+const PLACEHOLDER = /%[a-zA-Z#$%]|\$\{[^}]*\}|\$\w[\w.]*/;
 /** Parte del nombre que no cambia entre los casos de un it.each. */
-const fixedPart = (name) => name.split(/%[a-zA-Z#$%]|\$\{?\w/)[0].trim();
+const fixedPart = (name) => name.split(PLACEHOLDER)[0].trim();
+const pattern = (name) => name.split(new RegExp(PLACEHOLDER, 'g')).map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s\\S]*?');
+
+/** Reconoce los casos del JUnit de las pruebas pedidas: el nombre completo, solo o precedido por sus describe. */
+function matcher(tests) {
+  const alternatives = tests.map((t) => `(?:${t.path.map((p) => (p ? pattern(p) : '[\\s\\S]*?')).join(' ')}${t.path.length ? ' ' : ''})?${pattern(t.name)}`);
+  const re = new RegExp(`^(?:${alternatives.join('|')})$`);
+  // Vitest une los nombres con ` > ` y Playwright con ` › `.
+  const plain = (s) => s.replace(/ [>›] /g, ' ').trim();
+  const names = tests.map((t) => ({ ...t, name: plain(t.name), path: t.path.map(plain) }));
+  const own = names.some((t, i) => t.name !== tests[i].name) ? matcher(names) : null;
+  return (c) => [c.name, `${c.classname} ${c.name}`].some((s) => re.test(s.trim()) || re.test(plain(s))) || Boolean(own?.(c));
+}
 
 const firstLine = (error) => (error ?? '').split('\n')[0].replace(/\d+/g, '#').trim();
 /** Otras pruebas que tienen que caer con el mismo error para culpar al ambiente. */
@@ -78,12 +91,14 @@ function environmentError(mine, others) {
 }
 
 /** Estado de la prueba pedida en los JUnit de una corrida, y qué otras fallaron. */
-function readRun(dir, name) {
+function readRun(dir, isMine, code) {
   const cases = walk(dir).filter((f) => f.endsWith('.xml')).flatMap((f) => parseJUnit(readFileSync(f, 'utf8'), { detail: true }));
-  const mine = cases.filter((c) => c.status !== 'skipped' && `${c.classname} ${c.name}`.includes(name));
+  const mine = cases.filter((c) => c.status !== 'skipped' && isMine(c));
   const bad = mine.find((c) => c.status === 'failed');
   const others = cases.filter((c) => c.status === 'failed' && !mine.includes(c));
   if (bad && environmentError(bad.error, others)) return { status: 'missing', environment: bad.error.split('\n')[0].trim(), others: [] };
+  // La tarea falló y ningún caso lo explica (p. ej. un afterAll): no se puede dar por aprobada.
+  if (mine.length && !bad && code !== 0 && !others.length) return { status: 'missing', others: [] };
   return { status: bad ? 'failed' : mine.length ? 'passed' : 'missing', error: bad?.error, others: others.map((c) => c.name) };
 }
 
@@ -122,19 +137,19 @@ async function measure(ctx, o, root) {
         } finally { closeSync(fd); }
         // Una corrida cortada no dice nada de la prueba.
         if (r.stopped) { stopped = r.stopped; break; }
-        const result = r.error ? { status: 'missing', others: [] } : readRun(dir, o.name);
+        const result = r.error ? { status: 'missing', others: [] } : readRun(dir, o.isMine, r.code);
         runs.push({ condition, ...result });
         if (result.status === 'missing') log = r.error?.message ?? result.environment ?? tail(file);
         ctx.stderr.write(`${condition} ${i}/${times}: ${{ passed: 'pasa', failed: 'FALLA', missing: 'sin medir' }[result.status]}\n`);
         rmSync(dir, { recursive: true, force: true });
         if (runs.length === 2 && runs.every((x) => x.status === 'missing')) return { runs, stopped, log, plan };
       }
-      stopLoad();
+      await stopLoad();
       if (stopped || (condition === ALONE && judge(runs) === 'falla-siempre')) break;
     }
     return { runs, stopped, log, plan };
   } finally {
-    stopLoad();
+    await stopLoad();
     for (const s of SIGNALS) process.off(s, onSignal);
     rmSync(work, { recursive: true, force: true });
   }
@@ -167,7 +182,7 @@ function report(ctx, o, { runs, stopped, log, plan }) {
   if (verdict === 'no-reproducida') ctx.stdout.write(`\nSi falla en menos de 1 de cada ${Math.max(2, Math.round(Math.max(...passes) / 3))} corridas, esta medición puede no verlo: repite con --times más alto.\n`);
   const others = [...new Set(runs.flatMap((r) => r.others))];
   if (others.length) ctx.stdout.write(`\nTambién fallaron: ${others.slice(0, 5).join('; ')}${others.length > 5 ? ` y ${others.length - 5} más` : ''}.\n`);
-  if (!measured && !stopped) ctx.stderr.write(`harness flaky: Sin medición: \`task test:repeat\` no dejó un JUnit con la prueba «${o.name}».${log ? ` Últimas líneas:\n${log}` : ''}\n`);
+  if (!measured && !stopped) ctx.stderr.write(`harness flaky: Sin medición: \`task test:repeat\` no dejó un JUnit con la prueba «${o.name}», o terminó con un error que el JUnit no explica.${log ? ` Últimas líneas:\n${log}` : ''}\n`);
   return first ? 1 : measured && !stopped ? 0 : 2;
 }
 
@@ -186,9 +201,11 @@ export async function run(argv, ctx) {
     const abs = resolve(ctx.cwd, o.file);
     o.file = toPosix(relative(root, abs));
     if (!existsSync(abs) || !isTestFile(o.file)) throw new UsageError(`no existe el archivo de pruebas ${o.file}.`);
+    o.isMine = matcher([{ name: o.name, path: [] }]);
     if (/\.[cm]?[jt]sx?$/.test(o.file)) {
       const hits = matchTests(readFileSync(abs, 'utf8'), o.name);
       if (!hits.length) throw new UsageError(`${o.file} no tiene ninguna prueba con el nombre «${o.name}».`);
+      o.isMine = matcher(hits);
       if (hits.length === 1) o.name = fixedPart(hits[0].name) || o.name;
     }
     let tasks = '';

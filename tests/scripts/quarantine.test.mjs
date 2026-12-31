@@ -2,7 +2,7 @@ import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { limitFor, parseMark, stripMark, addMark, removeMark, scan, problems } from '../../plugins/core/lib/quarantine.mjs';
+import { limitFor, parseMark, marksOf, onlyQuarantine, addMark, removeMark, scan, problems } from '../../plugins/core/lib/quarantine.mjs';
 import { run } from '../../plugins/core/scripts/quarantine.mjs';
 import { tmpRepo } from '../helpers/tmp-repo.mjs';
 import { fakeCtx } from '../helpers/fake-ctx.mjs';
@@ -28,9 +28,21 @@ describe('la marca en la línea', () => {
   test('el ID del escenario no cuenta como ticket', () => {
     assert.equal(parseMark("it.skip('SC-PROJ-1-5 x', f); // @quarantine SC-PROJ-1-5 2027-01-11").issue, null);
   });
-  test('stripMark deja la línea como estaba', () => {
-    assert.equal(stripMark(`  it.skip('x', () => { ${MARK}`), "  it('x', () => {");
-    assert.equal(stripMark("  it('x', () => {"), "  it('x', () => {");
+  test('también vale sola en la línea siguiente, donde la deja Prettier', () => {
+    for (const [on, off] of [
+      ["it('x', () => {\n  ok();\n});\n", `it.skip('x', () => {\n  ${MARK}\n  ok();\n});\n`],
+      ["it(\n  'x',\n  f,\n);\n", `it.skip(\n  ${MARK}\n  'x',\n  f,\n);\n`],
+    ]) {
+      assert.deepEqual(marksOf('a.spec.ts', off), [{ file: 'a.spec.ts', line: 1, name: 'x', ...mark }]);
+      assert.equal(removeMark(off, { name: 'x' }), on);
+      assert.equal(onlyQuarantine('a.spec.ts', on, off), true);
+      assert.equal(onlyQuarantine('a.spec.ts', on, off.replace('ok()', 'no()').replace('  f,', '  g,')), false);
+    }
+  });
+  test('onlyQuarantine no se deja engañar por un `.skip` dentro de un texto', () => {
+    const on = "it('a', () => { m('it.skip(1)'); });\n";
+    assert.equal(onlyQuarantine('a.spec.ts', on, `it.skip('a', () => { m('it(1)'); }); ${MARK}\n`), false);
+    assert.equal(onlyQuarantine('a.spec.ts', on, `it.skip('a', () => { m('it.skip(1)'); }); ${MARK}\n`), true);
   });
 });
 
@@ -44,6 +56,7 @@ describe('addMark y removeMark', () => {
     'each con tipos': ["it.each<[string, () => void]>([['a', f]])('SC-PROJ-1-5 cierra', g);\n", `it.skip.each<[string, () => void]>([['a', f]])('SC-PROJ-1-5 cierra', g); ${MARK}\n`],
     concurrent: ["it.concurrent('SC-PROJ-1-5 cierra', f);\n", `it.concurrent.skip('SC-PROJ-1-5 cierra', f); ${MARK}\n`],
     'comentario previo y CRLF': ["it('SC-PROJ-1-5 cierra', f); // lento\r\nfin();\r\n", `it.skip('SC-PROJ-1-5 cierra', f); // lento ${MARK}\r\nfin();\r\n`],
+    'JSX en una línea': ["it('SC-PROJ-1-5 cierra', () => { render(<Foo a={x} />); });\n", `it.skip('SC-PROJ-1-5 cierra', () => { render(<Foo a={x} />); }); ${MARK}\n`],
     'sin salto final': ["it('SC-PROJ-1-5 cierra', f);", `it.skip('SC-PROJ-1-5 cierra', f); ${MARK}`],
     'comillas y JSX antes': ["// it('SC-PROJ-1-5 cierra', f)\nconst a = <p>don't {`${b ? `}` : ''}`}</p>;\nit('SC-PROJ-1-5 cierra', f);\n", `// it('SC-PROJ-1-5 cierra', f)\nconst a = <p>don't {\`\${b ? \`}\` : ''}\`}</p>;\nit.skip('SC-PROJ-1-5 cierra', f); ${MARK}\n`],
   };
@@ -66,6 +79,10 @@ describe('addMark y removeMark', () => {
     fails("xit('a', f);\n", /ya está desactivada/i);
     fails("it.only('a', f);\n", /only/);
     fails("it.each`x\n1`('a', f);\n", /a mano/);
+  });
+  test('si la marca no quedaría en una sola prueba, error y no se escribe', () => {
+    fails("it('a', f); it('b', f);\n", /a mano|una línea aparte/);
+    fails("if (x) /`/.test(y);\nit('a', f);\n", /ninguna prueba|a mano|línea aparte/);
   });
   test('removeMark sin marca: error', () => assert.throws(() => removeMark("it.skip('a', f);\n", { name: 'a' }), /no está en cuarentena/i));
 });

@@ -8,7 +8,7 @@ import { isTestFile } from '../lib/policy.mjs';
 import { parseCli, UsageError, writeJson, matchGlob } from './_util.mjs';
 import { planRows, expandScenarios, ticketKey } from '../lib/plan.mjs';
 import { infraRisks } from '../lib/infra-merge.mjs';
-import { marksOf } from '../lib/quarantine.mjs';
+import { quarantineKeys } from '../lib/quarantine.mjs';
 import { codeHash, readEvidence, readE2eEvidence, readMutationEvidence, isEvidence } from '../lib/evidence.mjs';
 import { changedRanges, codeOutsideSrc, calibrationCount, scoreOf, CALIBRATION, MIN_MUTANTS, MIN_SCORE } from '../lib/mutation.mjs';
 
@@ -158,10 +158,9 @@ function judgeMutation(cwd, base, id, tier) {
 /** Cuarentenas que el PR agrega o renueva: las que están en HEAD y no, iguales, en la base. */
 function newQuarantines(cwd, base, files) {
   const from = (git(['merge-base', base, 'HEAD'], { cwd, allowFail: true }) ?? '').trim() || base;
-  const at = (ref) => files.filter(isTestFile).flatMap((f) => marksOf(f, git(['show', `${ref}:${f}`], { cwd, allowFail: true }) ?? ''));
-  const key = (m) => `${m.file}\0${m.name}\0${m.issue}\0${m.until}`;
-  const known = new Set(at(from).map(key));
-  return at('HEAD').filter((m) => !known.has(key(m)));
+  const at = (ref) => files.filter(isTestFile).flatMap((f) => quarantineKeys(f, git(['show', `${ref}:${f}`], { cwd, allowFail: true }) ?? ''));
+  const known = new Set(at(from).map((q) => q.key));
+  return at('HEAD').filter((q) => !known.has(q.key)).map((q) => q.mark);
 }
 
 const capture = async (fn, argv, cwd, env) => {

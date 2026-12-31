@@ -682,6 +682,16 @@ describe('cuarentena (§19)', () => {
       assert.equal(item(r), undefined);
     }
   });
+  test('pasar o copiar la cuarentena a otra prueba con el mismo nombre → human', async () => {
+    const block = (name, body) => `describe('${name}', () => {\n${body}});\n`;
+    const [q, on] = [line(5, '401'), "it('401', f);\n"];
+    const many = Array.from({ length: 120 }, (_, i) => `it('n${i}', f);\n`).join('');
+    const before = many + block('create', q) + block('delete', on);
+    for (const after of [block('create', on) + block('delete', q), block('create', q) + block('delete', q)]) {
+      const r = await go(before, many + after);
+      assert.deepEqual([r.decision, failed(r)], ['human', ['cuarentena']]);
+    }
+  });
   test('la prueba de un escenario propio en cuarentena → además, escenarios en ✘', async () => {
     const r = await go('', line(13, 'SC-TND-7-2 c'), { cases: [['SC-TND-7-1']] });
     assert.deepEqual(failed(r), ['cuarentena', 'escenarios']);

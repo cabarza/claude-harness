@@ -1,4 +1,5 @@
 // Políticas de archivos compartidas por hooks y scripts (acuerdo §5, §11, §16–§19, §22, §28).
+import { parseMark } from './test-source.mjs';
 
 const norm = (p) => String(p ?? '').replace(/\\/g, '/');
 const base = (p) => norm(p).split('/').pop();
@@ -86,7 +87,11 @@ export function isThresholdConfig(p) {
 
 // Detección de debilitamiento de tests (acuerdo §19, test-integrity).
 const FOCUS_RE = /\b(?:it|test|describe|context|suite)\.only\s*\(|\b(?:fit|fdescribe|fcontext)\s*\(|\btest\.describe\.only\s*\(/;
-const SKIP_RE = /\b(?:it|test|describe|context|suite)\.(?:skip|todo)\s*\(|\b(?:xit|xdescribe|xcontext|xtest)\s*\(|\btest\.describe\.skip\s*\(|\btest\.fixme\s*\(|@Disabled\b|@Ignore\b/;
+// `it.skip(`, `it.skip.each(`, `it.concurrent.skip(`…; un `.todo` y el skip condicional de Playwright se tratan aparte.
+const SKIP_RE = /\b(?:it|test|describe|context|suite)(?:\.\w+)*\.(?:skip|fixme)(?:\.\w+)*\s*[(`<]|\b(?:xit|xdescribe|xcontext|xtest)(?:\.\w+)*\s*[(`<]|@Disabled\b|@Ignore\b/;
+// test.skip(condición, 'motivo'): el primer argumento no es un nombre ni `true`.
+const CONDITIONAL_RE = /\btest(?:\.describe)?\.(?:skip|fixme)\(\s*(?!["'`)]|true\b|$)/;
+const TODO_RE = /\b(?:it|test)(?:\.\w+)*\.todo\b/;
 const ISSUE_RE = /(#\d+|\b[A-Z][A-Z0-9]+-\d+\b|\bGH-\d+\b|issues\/\d+)/;
 const THRESHOLD_KEY_RE = /["']?(branches|functions|lines|statements|threshold|thresholds?|high|low|break|minimum|coveredratio|mutationThreshold|minimumCoverage|perFile)["']?\s*[:=]\s*["']?(\d+(?:\.\d+)?)|<(minimum|coveredratio|mutationThreshold|coverageThreshold)>\s*(\d+(?:\.\d+)?)/gi;
 
@@ -94,8 +99,15 @@ export function focusViolations(addedLines) {
   return addedLines.filter((l) => FOCUS_RE.test(l));
 }
 
+/** ¿La línea desactiva una prueba siempre? Entonces necesita una cuarentena que venza; al resto le basta un ticket. */
+export const needsQuarantine = (line) => SKIP_RE.test(line) && !CONDITIONAL_RE.test(line);
+
+/** Líneas que desactivan pruebas sin cuarentena, o que las omiten (condicional, todo) sin ticket. */
 export function skipViolations(addedLines) {
-  return addedLines.filter((l) => SKIP_RE.test(l) && !ISSUE_RE.test(l.replace(/\bSC-[A-Z0-9-]+-\d+\b/g, '')));
+  return addedLines.filter((l) => {
+    if (needsQuarantine(l)) return !parseMark(l);
+    return (SKIP_RE.test(l) || TODO_RE.test(l)) && !ISSUE_RE.test(l.replace(/\bSC-[A-Z0-9-]+-\d+\b/g, ''));
+  });
 }
 
 export function extractThresholds(text) {

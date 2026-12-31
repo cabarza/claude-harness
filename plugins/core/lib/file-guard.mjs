@@ -4,7 +4,7 @@ import { dirname, relative, resolve, isAbsolute } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import {
   isSecretPath, protectedFileReason, sensitiveEditReason, isLiquibaseChangelog, destructiveDbOps,
-  isTestFile, isThresholdConfig, focusViolations, skipViolations, loweredThresholds, packageVersionChanged,
+  isTestFile, isThresholdConfig, focusViolations, skipViolations, needsQuarantine, loweredThresholds, packageVersionChanged,
 } from './policy.mjs';
 import { combine } from './bash-guard.mjs';
 
@@ -126,7 +126,9 @@ export function evaluateFileTool(toolName, toolInput, ctx = {}) {
     const focus = focusViolations(added);
     if (focus.length) findings.push({ decision: 'deny', reason: `Tests enfocados (.only/fit) no se commitean: ${focus[0].trim()}` });
     const skips = skipViolations(added);
-    if (skips.length) findings.push({ decision: 'deny', reason: `Test desactivado sin issue enlazado (añade p. ej. "// PROJ-123" en la misma línea): ${skips[0].trim()}` });
+    if (skips.length) findings.push({ decision: 'deny', reason: needsQuarantine(skips[0])
+      ? `Una prueba no se desactiva a mano. Si es inestable y no hay arreglo todavía: \`harness quarantine add --file ${rel} --name "<prueba>" --issue <ticket>\` (§19): ${skips[0].trim()}`
+      : `Test omitido sin issue enlazado (añade p. ej. "// PROJ-123" en la misma línea): ${skips[0].trim()}` });
   }
   if (isThresholdConfig(abs) && change.before !== null) {
     const lowered = loweredThresholds(change.before, change.after);

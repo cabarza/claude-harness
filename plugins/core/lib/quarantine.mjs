@@ -3,8 +3,8 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { git } from './git.mjs';
-import { isTestFile } from './policy.mjs';
-import { dropMark, findTests, markIndex, parseMark, reader } from './test-source.mjs';
+import { isTestFile, needsQuarantine } from './policy.mjs';
+import { dropMark, findTests, markIndex, parseMark, reader, stripMark } from './test-source.mjs';
 
 export { parseMark, stripMark } from './test-source.mjs';
 
@@ -73,6 +73,17 @@ export function marksOf(file, text) {
     offset += line.length + 1;
   }
   return out;
+}
+
+/** ¿El único cambio entre los dos textos es poner, renovar o quitar cuarentenas? */
+export function onlyQuarantine(file, before, after) {
+  const [a, b] = [before.split('\n'), after.split('\n')];
+  const [marksA, marksB] = [before, after].map((t) => new Set(marksOf(file, t).filter((m) => m.name !== null).map((m) => m.line)));
+  const changed = b.map((_, i) => i).filter((i) => a[i] !== b[i]);
+  return a.length === b.length && changed.length > 0 && changed.every((i) => {
+    const marked = marksB.has(i + 1);
+    return stripMark(a[i]) === stripMark(b[i]) && (marked || (marksA.has(i + 1) && !parseMark(b[i]) && !needsQuarantine(b[i])));
+  });
 }
 
 /** Archivos de prueba versionados, con su texto actual. */

@@ -323,3 +323,14 @@ test('un PR abierto antes de la fase y mergeado en ella cuenta en la fase', () =
   const r = inPhase([1], { repos: [{ ...api, deploys: [], ci: [], prs: [pr({ createdAt: day(5), mergedAt: day(12), scenarios: false }), pr({ createdAt: day(12), mergedAt: day(13), scenarios: true })] }] });
   assert.deepEqual([metric(r, 'spec-coverage').value, metric(r, 'spec-coverage').state], ['1 de 2 (50 %)', 'rojo']);
 });
+
+test('flaky cuenta pruebas inestables, no relanzamientos, y las nombra', () => {
+  const f = fixture();
+  const ci = (extra) => ({ ...api.ci[0], attempt: 2, flaky: null, ...extra });
+  const go = (list) => { f.repos = [specs, { ...api, ci: list }]; return metric(buildReport(f), 'flaky'); };
+  assert.equal(go([ci()]).state, 'verde');
+  const m = go([ci({ flaky: { tests: ['cierra las conexiones'], unread: false } }), ci({ flaky: { tests: [], unread: true } }), ci()]);
+  assert.equal(m.state, 'rojo');
+  assert.match(m.value, /67 %|2 de 3/);
+  assert.match(m.detail, /«cierra las conexiones»/);
+});

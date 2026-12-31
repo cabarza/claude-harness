@@ -201,6 +201,32 @@ describe('infra-plan.yml', () => {
   });
 });
 
+describe('presupuesto: lo fija una persona', () => {
+  const root = (n) => readFileSync(new URL(`../../plugins/core/templates/tofu/infra/tofu/providers/aws/${n}`, import.meta.url), 'utf8');
+
+  test('el monto y los correos no tienen valor por defecto ni sugerencia', () => {
+    for (const name of ['monthly_budget_usd', 'budget_emails']) {
+      const block = new RegExp(`variable "${name}" \\{\\n([\\s\\S]*?)\\n\\}`).exec(root('variables.tf'))?.[1];
+      assert.ok(block, `falta la variable ${name}`);
+      assert.doesNotMatch(block, /default/);
+      assert.match(block, /nullable\s+= false/);
+      const example = root('terraform.tfvars.example').split('\n').filter((l) => l.includes(name));
+      assert.equal(example.length, 1);
+      assert.match(example[0], /^# /);
+      assert.doesNotMatch(example[0], /\d/);
+    }
+  });
+
+  test('plan y apply leen las variables de GitHub que define la persona', () => {
+    for (const wf of ['infra-plan.yml', 'infra-apply.yml'].map(tpl)) {
+      assert.match(wf, /\n      TF_VAR_monthly_budget_usd: \$\{\{ vars\.INFRA_MONTHLY_BUDGET_USD \}\}\n/);
+      assert.match(wf, /\n      TF_VAR_budget_emails: \$\{\{ vars\.INFRA_BUDGET_EMAILS \}\}\n/);
+    }
+  });
+
+  test('cambiarlo siempre espera a una persona', () => assert.ok(!ROUTINE_TYPES.includes('aws_budgets_budget')));
+});
+
 describe('repo de infra: escenarios visibles para el merge bot', () => {
   const file = (n) => readFileSync(new URL(`../../plugins/core/templates/tofu/${n}`, import.meta.url), 'utf8');
 

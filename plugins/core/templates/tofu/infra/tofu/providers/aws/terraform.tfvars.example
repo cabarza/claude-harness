@@ -13,3 +13,7 @@ repos = [
 # static_targets = {
 #   "<repo-web>/staging" = { bucket_arn = "arn:aws:s3:::<bucket>", distribution_arn = "arn:aws:cloudfront::<cuenta>:distribution/<id>" }
 # }
+
+# Aviso de gasto mensual de la cuenta. Obligatorio, sin valor por defecto: el monto y los correos los fija una persona.
+# monthly_budget_usd = <monto en USD>
+# budget_emails      = ["<correo>"]

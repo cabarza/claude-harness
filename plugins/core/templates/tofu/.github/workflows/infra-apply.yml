@@ -4,6 +4,7 @@
 # Planifica con permisos de lectura y aplica con los de rutina; el rol completo se usa solo con el digest aprobado.
 # Deshabilitado hasta vars.INFRA_ENABLED = true. workflow_dispatch exige que el workflow esté en la rama por defecto.
 # Variables: INFRA_APPLY_ROLE_ARN, INFRA_STATE_BUCKET, AWS_REGION, INFRA_ALLOW_DESTROY (opcional).
+# Con el módulo de presupuesto: INFRA_MONTHLY_BUDGET_USD e INFRA_BUDGET_EMAILS; las define una persona.
 name: infra-apply
 on:
   push:
@@ -37,6 +38,8 @@ jobs:
       TF_VAR_github_owner: ${{ github.repository_owner }}
       TF_VAR_github_owner_id: ${{ github.repository_owner_id }}
       TF_VAR_state_bucket_name: ${{ vars.INFRA_STATE_BUCKET }}
+      TF_VAR_monthly_budget_usd: ${{ vars.INFRA_MONTHLY_BUDGET_USD }}
+      TF_VAR_budget_emails: ${{ vars.INFRA_BUDGET_EMAILS }}
       ALLOW_DESTROY: ${{ vars.INFRA_ALLOW_DESTROY }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

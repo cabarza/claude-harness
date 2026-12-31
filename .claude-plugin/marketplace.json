@@ -36,7 +36,7 @@
       "name": "pack-pg",
       "source": "./plugins/pack-pg",
       "version": "0.2.28",
-      "description": "Skills PostgreSQL/Liquibase: migraciones y pipeline"
+      "description": "Skills PostgreSQL/Liquibase: migraciones, pipeline y protección de datos"
     }
   ]
 }

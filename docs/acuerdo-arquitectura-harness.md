@@ -117,7 +117,7 @@ Se aplica el tier más alto detectado. Una persona puede subir el tier, nunca ba
 | pack-nest | `nestjs-conventions` | Módulos, DTOs con class-validator/zod, pipes, filters, codegen | Fase 2 |
 | pack-nest | `nestjs-security` | Guards, ValidationPipe con whitelist, helmet, throttler, logging seguro | Fase 2 |
 | pack-pg | `liquibase-migrations` | Rollback obligatorio, preconditions, expand/contract, índices concurrentes, squawk | MVP |
-| pack-pg | `postgres-data-protection` | Roles de mínimo privilegio, RLS, pgcrypto, remarks, purgado por retención | Fase 2 |
+| pack-pg | `postgres-data-protection` | Roles de mínimo privilegio, RLS, pgcrypto, remarks, purgado por retención | Fase 2. Implementado |
 | pack-pg | `postgres-performance` | EXPLAIN, índices, N+1 | Fase 3 |
 | core | `compliance-evidence` | Evidencia de auditoría por release (tiers, findings, trazas) | Fase 3 |
 | core (FDE) | `engagement-bootstrap` | Discovery determinista del cliente (stacks, CI, linters, ramas, ubicación de contratos); genera el perfil y un PR de footprint mínimo con las convenciones del cliente | MVP |

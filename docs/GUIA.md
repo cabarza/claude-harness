@@ -64,6 +64,7 @@ Las skills se cargan solas cuando la tarea coincide con su descripción. No hace
 | `test-strategy` | se planifican o escriben pruebas | qué tipo de test, gates por tier, mutation, flaky, datos de prueba, contract-lite |
 | `e2e-from-spec` | hay escenarios `SC-*` que necesitan E2E | Playwright (web) y Maestro (móvil) desde Given/When/Then; self-healing de selectores |
 | `liquibase-migrations` | cambia `db/changelog/**` | expand/contract, rollback, contexts, seeds E2E aparte, migraciones remotas |
+| `postgres-data-protection` | una tabla guarda datos personales o financieros, o cambian roles y permisos | mínimo privilegio, RLS, cifrado de campo, purgado por retención |
 | `react-conventions` · `responsive-ui` | front React y RN | estructura, cliente generado, seguridad web, responsive web y RN (safe areas, fuente dinámica) + WCAG |
 | `nestjs-conventions` · `nestjs-security` | back NestJS | módulos, DTOs validados, guards, ValidationPipe, helmet, throttler, codegen |
 | `rn-conventions` · `mobile-security-privacy` | app React Native | Expo/RN, cliente generado, secure storage, permisos mínimos, MASVS |
@@ -71,7 +72,7 @@ Las skills se cargan solas cuando la tarea coincide con su descripción. No hace
 | `ci-pipelines` · `ci-failure-triage` · `supply-chain` | workflows, fallas de CI, dependencias | GHA + Taskfile, secretos OIDC, SBOM y firma, diagnóstico de fallas |
 | `handoff-docs` | `/handoff` | ADRs, runbooks, ownership, revocación |
 
-*Fase 2: Spring Boot, iOS, Trello/GitHub Issues, `postgres-data-protection`. `release-promotion` ya está: §20.*
+*Fase 2: Spring Boot, iOS, Trello/GitHub Issues. `release-promotion` ya está: §20.*
 
 ## 5. Comandos
 | Comando | Uso |

@@ -24,7 +24,7 @@ Nombres del MVP (acuerdo §31): `cd-dev.yml`, `cd-staging.yml` y `cd-prod.yml`, 
 | `pr-signal.yml` | PR sobre `feature/**` | Job siempre saltado (0 minutos): solo dispara el merge bot en los PR hijos. No se usa `pull_request_target` | `contents: read` | CI |
 | `sync-develop.yml` | push a `main` | Back-merge `main → develop` por PR si `main` tiene commits que `develop` no (un push directo dispararía `guard-direct-push.yml`) |
 | `infra-plan.yml` | PR en `infra/**` (con `INFRA_ENABLED`) | `tofu plan` y veredicto de `harness plan-gate` en el resumen del job |
-| `infra-apply.yml` | push a `develop` en `infra/**`, o manual con `aprobar=<digest>` | Aplica solo lo rutinario de staging según `harness plan-gate`; lo demás espera la aprobación de una persona (§32 S6) |
+| `infra-apply.yml` | push a `develop` en `infra/**`, o manual con `aprobar=<digest>` | Aplica solo lo rutinario de staging según `harness plan-gate`; lo demás espera la aprobación de una persona (§32 S6). Planifica con una sesión de lectura, aplica con una de rutina y usa el rol completo solo con el digest aprobado |
 | `release-candidate.yml` | manual, en el repo de infra | Arma `releases/<ambiente>.lock` con lo que está en staging y abre el PR del release hacia `main` |
 | `release-deploy.yml` | push a `main` que cambia `releases/*.lock` | Lanza `cd-prod.yml` de cada repo en orden; si uno falla se detiene y abre el PR de corrección. Sin credenciales de AWS |
 | `nightly.yml` · `weekly.yml` | cron | Suite completa · compatibilidad Podman, k6, navegadores |

@@ -362,9 +362,21 @@ Al mergear a `develop` en el repo de infra, `infra-apply.yml` planifica, clasifi
 | Parámetros SSM `String`/`StringList` | Borrar, reemplazar, importar o mover recursos |
 | Log groups (sin bajar la retención) y alarmas que avisan por SNS | IAM, red, cómputo y cualquier tipo fuera de la lista |
 | Tópicos SNS sin política; DNS A/AAAA/CNAME con `staging` o `dev` en el nombre | Todo lo de prod y los `SecureString` |
-| Cambios que solo tocan tags | `provisioner`, data `external`/`http`, proveedores distintos de AWS |
+| Cambios que solo tocan tags, en los tipos de arriba | `provisioner`, data `external`/`http`, proveedores distintos de AWS |
 
 La lista vive en el CLI del harness: el repo de infra no puede ampliarla.
+
+**Permisos en AWS.** El rol es siempre `INFRA_APPLY_ROLE_ARN`, pero cada paso pide una sesión recortada:
+
+| Paso | Permisos |
+|---|---|
+| Planificar y clasificar | Solo lectura |
+| Aplicar lo rutinario | Lectura más lo de la columna izquierda; nada con `prod` como tramo del nombre (`/prod/`, `-prod-`, `-prod`) y, en DNS, solo nombres con `staging` o `dev` |
+| Aplicar un digest aprobado | El rol completo |
+
+AWS no distingue un `SecureString`, el destino de una alarma, una retención de logs más baja ni la política de un tópico: eso lo decide solo el clasificador. El recorte tampoco protege si alguien cambia el workflow; por eso ese cambio no lo mergea el bot.
+
+**Si AWS rechaza un cambio rutinario** (`AccessDenied`), la corrida falla y el resumen trae el comando para aprobar ese plan con el rol completo. Si alcanzó a aplicarse una parte, el digest ya cambió: esa corrida se detiene de nuevo y entrega el que sirve.
 
 **Aprobar.** La corrida detenida trae en su resumen el veredicto, el motivo por recurso, el digest y el comando:
 ```bash
@@ -380,6 +392,17 @@ Mientras haya un cambio sin aprobar, las corridas siguientes también se detiene
 1. Publica el tag del harness.
 2. `harness sync <repo-infra> --apply`; el PR lo mergea una persona.
 3. Solo después, cambia la rama por defecto a `develop`: `gh repo edit <owner>/<repo-infra> --default-branch develop`. Sin eso no existe el `workflow_dispatch` para aprobar.
+
+Antes del primer apply, una persona puede validar la política de la «Sesión de rutina»: copia el JSON a un archivo, cambia la expresión del bucket por su nombre y corre `aws accessanalyzer validate-policy --policy-type IDENTITY_POLICY --policy-document file://politica.json`.
+
+**Presupuesto.** La plantilla `tofu` incluye un presupuesto mensual de toda la cuenta, en USD, que avisa por correo al 80 % y al 100 % del gasto real y al 100 % de la proyección (AWS la calcula cuando hay unas cinco semanas de historia). Solo avisa: no detiene nada, y AWS informa el costo con horas de atraso.
+
+El monto y los correos los fija una persona y no tienen valor por defecto: sin ellos el plan falla. Para la CI, créalos en el repo de infra:
+```bash
+gh variable set INFRA_MONTHLY_BUDGET_USD -R <owner>/<repo-infra> --body '<monto>'
+gh variable set INFRA_BUDGET_EMAILS -R <owner>/<repo-infra> --body '["<correo>"]'
+```
+Cambiarlos después también pide aprobar el digest: actualiza la variable y lanza `gh workflow run infra-apply.yml -R <owner>/<repo-infra> --ref develop`. En un proyecto existente, además, copia `infra/tofu/modules/budget`, agrega el módulo y sus dos variables a `providers/aws`, y da permiso sobre presupuestos (`budgets:ViewBudget`, `budgets:ModifyBudget` y tags) a los roles de plan y de apply.
 
 ## 17. Minutos de GitHub Actions y evidencia local (`harness evidence`)
 

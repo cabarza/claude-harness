@@ -4,9 +4,12 @@ import { dirname, relative, resolve, isAbsolute } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import {
   isSecretPath, protectedFileReason, sensitiveEditReason, isLiquibaseChangelog, destructiveDbOps,
-  isTestFile, isThresholdConfig, focusViolations, skipViolations, loweredThresholds, packageVersionChanged,
+  isContractFile, isTestFile, isThresholdConfig, focusViolations, loweredThresholds, packageVersionChanged,
 } from './policy.mjs';
+import { skipViolations } from './quarantine.mjs';
 import { combine } from './bash-guard.mjs';
+import { currentBranch } from './git.mjs';
+import { checkBranch } from '../scripts/branch-check.mjs';
 
 const WRITE_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit']);
 export const READ_TOOLS = new Set(['Read', 'Grep', 'Glob', 'NotebookRead']);
@@ -118,6 +121,13 @@ export function evaluateFileTool(toolName, toolInput, ctx = {}) {
   // Integridad de tests (§19)
   const root = repoRoot(abs);
   const rel = root ? relative(root, abs) : raw;
+  // Un cambio del contrato nace de un change (§7): la rama lleva su ticket.
+  if (root && isContractFile(rel)) {
+    const branch = currentBranch(root);
+    if (!['padre', 'hijo', 'fix'].includes(checkBranch({ branch }).kind)) {
+      findings.push({ decision: 'ask', reason: `Cambia el contrato de la API en la rama «${branch}», que no es de un change: usa una rama feature/<TICKET>-<slug> (\`/propose\`). La CI del PR lo rechaza (§7).` });
+    }
+  }
   if (lockedTests(root).includes(rel)) {
     findings.push({ decision: 'deny', reason: `\`${rel}\` está bloqueado por test-writer: solo se desbloquea si cambia la spec (harness lock-tests, §19).` });
   }
@@ -125,8 +135,10 @@ export function evaluateFileTool(toolName, toolInput, ctx = {}) {
     const added = addedLines(change.before, change.after);
     const focus = focusViolations(added);
     if (focus.length) findings.push({ decision: 'deny', reason: `Tests enfocados (.only/fit) no se commitean: ${focus[0].trim()}` });
-    const skips = skipViolations(added);
-    if (skips.length) findings.push({ decision: 'deny', reason: `Test desactivado sin issue enlazado (añade p. ej. "// PROJ-123" en la misma línea): ${skips[0].trim()}` });
+    const skips = skipViolations(rel, change.after, added);
+    if (skips.length) findings.push({ decision: 'deny', reason: skips[0].quarantine
+      ? `Una prueba no se desactiva a mano. Si es inestable y no hay arreglo todavía: \`harness quarantine add --file ${rel} --name "<prueba>" --issue <ticket>\` (§19): ${skips[0].line.trim()}`
+      : `Test omitido sin issue enlazado (añade p. ej. "// PROJ-123" en la misma línea): ${skips[0].line.trim()}` });
   }
   if (isThresholdConfig(abs) && change.before !== null) {
     const lowered = loweredThresholds(change.before, change.after);

@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 export function git(args, { cwd, allowFail = false } = {}) {
   try {
     // El límite por defecto (1 MB) haría pasar un diff grande por vacío en quien usa allowFail.
-    return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 });
+    return execFileSync('git', ['-c', 'core.quotepath=false', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 });
   } catch (err) {
     if (allowFail) return null;
     throw err;
@@ -52,18 +52,22 @@ export function changedFiles({ cwd, base }) {
 export function parseDiff(diffText) {
   const result = {};
   let current = null;
+  let [oldLeft, newLeft] = [0, 0]; // líneas que faltan del bloque: ahí `+++ x` y `--- x` son contenido
   for (const line of diffText.split('\n')) {
+    if (oldLeft > 0 || newLeft > 0) {
+      if (line.startsWith('+')) { newLeft--; if (current) result[current].added.push(line.slice(1)); }
+      else if (line.startsWith('-')) { oldLeft--; if (current) result[current].removed.push(line.slice(1)); }
+      else if (!line.startsWith('\\')) { oldLeft--; newLeft--; }
+      continue;
+    }
+    const hunk = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(line);
+    if (hunk) { oldLeft = Number(hunk[1] ?? 1); newLeft = Number(hunk[2] ?? 1); continue; }
     if (line.startsWith('diff --git ')) { current = null; continue; }
     if (line.startsWith('+++ ')) {
       const p = line.slice(4).trim();
       current = p === '/dev/null' ? null : p.replace(/^b\//, '');
       if (current) result[current] ??= { added: [], removed: [] };
-      continue;
     }
-    if (line.startsWith('--- ')) continue;
-    if (!current) continue;
-    if (line.startsWith('+')) result[current].added.push(line.slice(1));
-    else if (line.startsWith('-')) result[current].removed.push(line.slice(1));
   }
   return result;
 }

@@ -1,4 +1,7 @@
 // Datos de GitHub para `harness metrics`. Solo lectura, vía `gh`. Lo que no se puede leer queda en `errors`.
+import { parseJUnit } from '../../scripts/spec-coverage.mjs';
+import { unzip } from '../unzip.mjs';
+
 const LIMIT = 1000;
 const DEPLOY_WORKFLOW = /deploy|^cd-|web|staging/i;
 
@@ -75,6 +78,49 @@ export function collectRepo(gh, slug, { key, role, intent = role === 'specs' }) 
     return null;
   };
 
+  /** Lo que falle aquí no invalida las demás métricas: la corrida cuenta como inestable, con aviso. */
+  const soft = (args) => { const r = gh(args); try { return r.status === 0 ? JSON.parse(r.stdout) : {}; } catch { return {}; } };
+
+  /** Resultados de las pruebas de un intento: [{name, status}]; [] si no llegó a correrlas; null si no se puede saber. */
+  const attemptCases = (id, attempt, artifacts) => {
+    if (artifacts.length) {
+      const cases = [];
+      for (const a of artifacts) {
+        const r = a.expired ? { status: 1 } : gh(['api', `repos/${slug}/actions/artifacts/${a.id}/zip`], { binary: true });
+        if (r.status !== 0) return null;
+        try { cases.push(...unzip(r.stdout, (f) => f.endsWith('.xml')).flatMap((f) => parseJUnit(f.text))); } catch { return null; }
+      }
+      return cases.length ? cases.map((c) => ({ name: c.classname && !c.name.startsWith(c.classname) ? `${c.classname} ${c.name}` : c.name, status: c.status })) : null;
+    }
+    if (attempt.conclusion === 'cancelled') return [];
+    const steps = (soft(['api', `repos/${slug}/actions/runs/${id}/attempts/${attempt.n}/jobs?per_page=100`]).jobs ?? [])
+      .filter((j) => j.conclusion === 'failure').flatMap((j) => j.steps ?? []).filter((s) => /^Run (task|pnpm (run |test)|npm (run |test))/.test(s.name));
+    return steps.length && steps.every((s) => s.conclusion === 'skipped') ? [] : null;
+  };
+
+  /** ¿La corrida pasó al relanzarla porque una prueba es inestable? null si no; {tests, unread} si sí o si no se puede saber. */
+  const flakyOf = (run) => {
+    if (run.conclusion !== 'success' || !(run.attempt > 1)) return null;
+    const all = (soft(['api', `repos/${slug}/actions/runs/${run.databaseId}/artifacts?per_page=100`]).artifacts ?? []).filter((a) => a.name.startsWith('junit'));
+    const attempts = Array.from({ length: run.attempt }, (_, i) => {
+      const a = soft(['api', `repos/${slug}/actions/runs/${run.databaseId}/attempts/${i + 1}`]);
+      return { n: i + 1, start: Date.parse(a.run_started_at), conclusion: a.conclusion };
+    });
+    const results = attempts.map((a, i) => {
+      const next = attempts[i + 1]?.start ?? Infinity;
+      return attemptCases(run.databaseId, a, all.filter((x) => Date.parse(x.created_at) >= a.start && Date.parse(x.created_at) < next));
+    });
+    const named = (status) => new Set(results.flatMap((r) => (r ?? []).filter((c) => c.status === status).map((c) => c.name)));
+    const passed = named('passed');
+    const failed = [...named('failed')];
+    const tests = failed.filter((t) => passed.has(t));
+    if (tests.length) return { tests, unread: false };
+    // Sobre el mismo código, una prueba que falló y no vuelve a aparecer tampoco se puede juzgar.
+    if (!failed.length && results.slice(0, -1).every(Boolean)) return null;
+    notes.push(`la corrida ${run.databaseId} de la CI pasó al relanzarla y no se pudo saber qué prueba había fallado; cuenta como inestable.`);
+    return { tests: [], unread: true };
+  };
+
   const ci = [];
   const deploys = [];
   // Por la API REST: `gh run list --json` no expone `attempt` en todas las versiones.
@@ -86,7 +132,7 @@ export function collectRepo(gh, slug, { key, role, intent = role === 'specs' }) 
   }
   for (const run of runs) {
     if (run.workflowName === 'ci') {
-      ci.push({ repo: slug, branch: run.headBranch, event: run.event, conclusion: run.conclusion, attempt: run.attempt ?? 1, updatedAt: run.updatedAt });
+      ci.push({ repo: slug, branch: run.headBranch, event: run.event, conclusion: run.conclusion, attempt: run.attempt ?? 1, updatedAt: run.updatedAt, flaky: flakyOf(run) });
       continue;
     }
     if (!DEPLOY_WORKFLOW.test(run.workflowName) || run.conclusion === 'skipped' || run.event === 'pull_request') continue;

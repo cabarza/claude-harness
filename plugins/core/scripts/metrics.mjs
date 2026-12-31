@@ -132,7 +132,7 @@ export async function run(argv, ctx) {
     const phase = readPhase(ledger);
     if (command === 'blocks') return listBlocks(ctx, stored.blocks, sessions.blockDetails, o.all ? null : phase);
 
-    const gh = (args) => spawnSync(ctx.env.HARNESS_GH_BIN || 'gh', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    const gh = (args, { binary = false } = {}) => spawnSync(ctx.env.HARNESS_GH_BIN || 'gh', args, { encoding: binary ? 'buffer' : 'utf8', maxBuffer: 64 * 1024 * 1024 });
     const hasHub = repos.some((r) => r.role === 'specs');
     const collected = repos.map((r) => {
       const origin = existsSync(r.dir) ? originSlug(r.dir) : null;

@@ -58,8 +58,19 @@ describe('migraciones destructivas (§4)', () => {
 
 describe('integridad de tests (§19)', () => {
   test('deny añadir .only', () => assert.equal(ev('Edit', { file_path: p('src/login.test.ts'), old_string: "it('SC", new_string: "it.only('SC" }), 'deny'));
-  test('deny .skip sin issue', () => assert.equal(ev('Edit', { file_path: p('src/login.test.ts'), old_string: "it('SC", new_string: "it.skip('SC" }), 'deny'));
-  test('allow .skip con issue en la línea', () => assert.equal(ev('Edit', { file_path: p('src/login.test.ts'), old_string: "it('SC-PROJ-1-1 login ok', () => {});", new_string: "it.skip('SC-PROJ-1-1 login ok', () => {}); // PROJ-77 flaky" }), null));
+  const skip = (line) => evaluateFileTool('Edit', { file_path: p('src/login.test.ts'), old_string: "it('SC-PROJ-1-1 login ok', () => {});", new_string: line }, { cwd: repo.dir });
+  test('deny .skip sin cuarentena, aunque tenga ticket, y dice qué comando usar', () => {
+    for (const line of ["it.skip('SC-PROJ-1-1 login ok', () => {});", "it.skip('SC-PROJ-1-1 login ok', () => {}); // PROJ-77 flaky"]) {
+      const r = skip(line);
+      assert.equal(r.decision, 'deny');
+      assert.match(r.reasons.join(), /harness quarantine add/);
+    }
+  });
+  test('allow .skip con cuarentena', () => assert.equal(skip("it.skip('SC-PROJ-1-1 login ok', () => {}); // @quarantine PROJ-77 2027-01-11").decision, null));
+  test('.todo: basta el ticket', () => {
+    assert.equal(skip("it.todo('SC-PROJ-1-1 login ok'); // PROJ-77").decision, null);
+    assert.equal(skip("it.todo('SC-PROJ-1-1 login ok');").decision, 'deny');
+  });
   test('deny @Disabled en Java sin issue', () => assert.equal(ev('Write', { file_path: p('src/test/java/LoginTest.java'), content: '@Disabled\nclass LoginTest {}' }), 'deny'));
   test('deny editar test bloqueado', () => assert.equal(ev('Edit', { file_path: p('src/locked.test.ts'), old_string: 'SC', new_string: 'SC' }), 'deny'));
   test('deny bajar umbral de cobertura', () => assert.equal(ev('Edit', { file_path: p('vitest.config.ts'), old_string: 'lines: 80', new_string: 'lines: 50' }), 'deny'));
@@ -71,4 +82,27 @@ describe('integridad de tests (§19)', () => {
 
 describe('changesets del scaffold de liquibase', () => {
   test('ask dropTable en changelog/changes/', () => assert.equal(ev('Write', { file_path: p('changelog/changes/002-drop.yaml'), content: '- changeSet:\n    changes:\n      - dropTable:\n          tableName: x\n' }), 'ask'));
+});
+
+describe('contrato de la API sin change', () => {
+  const contract = tmpRepo({ files: { 'contracts/openapi.yaml': 'openapi: 3.1.0\n' } });
+  after(() => contract.cleanup());
+  const edit = (rel = 'contracts/openapi.yaml', branch = 'develop') => {
+    contract.run('switch', '-q', '-C', branch);
+    return evaluateFileTool('Write', { file_path: join(contract.dir, rel), content: 'openapi: 3.1.0\ninfo: {}\n' }, { cwd: contract.dir });
+  };
+  test('ask en una rama sin ticket, y dice qué rama usar', () => {
+    for (const branch of ['develop', 'main', 'arreglos']) {
+      const r = edit(undefined, branch);
+      assert.equal(r.decision, 'ask', branch);
+      assert.match(r.reasons.join(), /feature\/<TICKET>-<slug>/);
+    }
+    assert.equal(edit('apps/api/contracts/v1/openapi.json').decision, 'ask');
+  });
+  test('allow en la rama de un change', () => {
+    for (const branch of ['feature/PROJ-1-x', 'feature/PROJ-1-x--api', 'fix/PROJ-2-y']) assert.equal(edit(undefined, branch).decision, null, branch);
+  });
+  test('allow lo que no es un contrato', () => {
+    for (const rel of ['contracts/README.md', 'contracts/Token.sol', 'src/contracts.yaml']) assert.equal(edit(rel).decision, null, rel);
+  });
 });

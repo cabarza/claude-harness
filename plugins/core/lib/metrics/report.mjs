@@ -120,12 +120,15 @@ function metrics({ changes, prs, ci, deploys, escapes, blocks, e2e, e2eIncomplet
   const missedText = missed.length ? `; no llegaron al servidor: ${deploys.length - arrived.length} (${missed.map((m) => m.join(' ')).join(', ')})` : '';
   const covered = prs.filter((p) => !p.part && p.scenarios !== null);
   const finished = ci.filter((r) => r.conclusion === 'success' || r.conclusion === 'failure');
+  const unstable = finished.filter((r) => r.flaky);
+  const names = [...new Set(unstable.flatMap((r) => r.flaky.tests))];
+  const unstableText = names.length ? `; ${names.slice(0, 3).map((t) => `«${t.length > 90 ? `…${t.slice(-90)}` : t}»`).join(', ')}${names.length > 3 ? ` y ${names.length - 3} más` : ''}` : '';
   return [
     { id: 'escapes', value: `${escapes.length} registrados`, state: escapes.length ? 'rojo' : 'verde', detail: 'registro manual' },
     ratio('spec-coverage', covered.filter((p) => p.scenarios).length, covered.length, (p) => p === 100, { detail: 'PRs padre con escenarios en verde', unit: 'PRs padre evaluados por el bot' }),
     tokensMetric(),
     greenMetric(),
-    ratio('flaky', finished.filter((r) => r.conclusion === 'success' && r.attempt > 1).length, finished.length, (p) => p < 2, { detail: 'CI que pasa al relanzar', unit: 'corridas de CI' }),
+    ratio('flaky', unstable.length, finished.length, (p) => p < 2, { detail: 'CI donde una prueba falla y pasa sobre el mismo código', unit: 'corridas de CI', extra: unstableText }),
     blocksMetric(),
     fanOutMetric(),
     ratio('deploys', arrived.filter((d) => d.ok).length, arrived.length, (p) => p >= 90, { detail: 'staging; proxy: job correcto, no mide rollback', unit: 'despliegues a staging', extra: missedText }),

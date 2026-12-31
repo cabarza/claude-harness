@@ -31,7 +31,7 @@ QA 100 % automático (§19): cada escenario `SC-*` tiene al menos un test **no t
    | API | — | Schemathesis (tier medio y alto) | ZAP baseline (tier alto) |
 5. **Nombres que los guardrails reconocen:** `*.spec.ts`, `*.test.ts(x)`, `*.int.spec.ts` o carpetas `test/`, `e2e/`, `.maestro/` (`isTestFile` en `lib/policy.mjs`). Un test con otro nombre escapa de `test-integrity` y de los locks.
 6. **Separación test-writer / implementer** (tier medio y alto, §19): `test-writer` ve solo spec + contrato y commitea los tests en rojo como `test(SC-…): …`; el orquestador los fija con `harness lock-tests add <archivos>`. El hook PreToolUse deniega editar tests fijados y `.harness/locked-tests`; `harness test-integrity` (CI y SubagentStop) lo vuelve a comprobar. Se desbloquean solo con un cambio de spec y una nueva corrida de `test-writer` (`harness lock-tests remove`). Tier bajo: un solo agente con TDD.
-7. **No debilitar tests:** `.only`, `.skip` sin issue, bajar umbrales y actualizar snapshots sin label los bloquea el hook y `harness test-integrity`; no se repite aquí.
+7. **No debilitar tests:** `.only`, `.skip` sin cuarentena, bajar umbrales y actualizar snapshots sin label los bloquea el hook y `harness test-integrity`; no se repite aquí.
 8. **Gates por momento:**
 
    | Momento | Qué corre |
@@ -44,7 +44,7 @@ QA 100 % automático (§19): cada escenario `SC-*` tiene al menos un test **no t
    | `develop` / nightly | suite completa |
    | tag de release | `task release:verify` sobre el digest final (`cd-staging.yml`); el tag de release en el registry es la evidencia |
 9. **Mutation testing local:** `harness mutation run --change <id>` en la rama padre introduce errores en las líneas de lógica que cambió el PR y mira si alguna prueba (unitaria o de integración) falla. Mínimo 60 % en tier medio y alto; los primeros 5 PRs solo avisan. Se exige con `mutation: required` en `.harness/client.yaml`. Si el puntaje es bajo, faltan aserciones: refuerza las pruebas desde la lista de no detectados. No excluyas mutantes para llegar; si uno de verdad no cambia el comportamiento, `// Stryker disable next-line <tipo>: <motivo>` (sin motivo cuenta como no detectado, y los motivos se ven en el PR).
-10. **Flaky:** Playwright `retries: 1` + `failOnFlakyTests: true` (detecta, no deja pasar). Cuarentena por PR que mergea una persona: tag `@quarantine`, issue enlazado y caducidad de 14 días; presupuesto 2 % de la suite o 5 tests; si caduca, la CI falla. Nunca reintentar para "hacerlo pasar" ni `sleep`.
+10. **Flaky:** primero medir (`harness flaky check`) y arreglar la causa; nunca reintentar para "hacerlo pasar" ni `sleep`. Playwright: `retries: 1` + `failOnFlakyTests: true` (detecta, no deja pasar). Último recurso, `harness quarantine add`: marca `// @quarantine <ticket> <fecha>` en la línea de la prueba, vence en 14 días, máximo 5 pruebas o el 2 % (lo que sea menor) y la aprueba una persona en el PR. Vencida, la CI falla: se arregla, o se renueva con `remove` y `add`.
 11. **Datos sintéticos:** factories con semilla fija (faker-js); cada test crea sus datos vía API o factory. Seeds de E2E solo en `changelog/seeds/e2e/*.sql` con `context:e2e`, que el changelog maestro de prod **no incluye**; `task db:update` sin `--contexts` falla. Nunca datos reales.
 12. **No trivial:** cada test afirma el THEN observable (estado, respuesta, texto), no solo "no lanza". Sin mocks del sistema bajo prueba; MSW/WireMock solo para fronteras externas.
 
@@ -82,11 +82,11 @@ describe('POST /v1/budgets (createBudget)', () => {
 - [ ] Cada SC del change aparece en el nombre de ≥ 1 test y `harness spec-coverage` da 100 %.
 - [ ] El nivel elegido es el más bajo que prueba el THEN; authz con dos usuarios en integración.
 - [ ] Tests en rojo commiteados por `test-writer` y fijados con `harness lock-tests` (tier medio/alto).
-- [ ] `harness test-integrity` en verde; sin `.only`, `.skip` sin issue ni umbrales rebajados.
+- [ ] `harness test-integrity` en verde; sin `.only`, `.skip` sin cuarentena ni umbrales rebajados.
 - [ ] Integración contra Postgres real (Testcontainers) con esquema de Liquibase, nunca `prisma migrate`.
 - [ ] Mutation ≥ 60 % en tier medio y alto, sin exclusiones para llegar.
 - [ ] Datos sintéticos con semilla fija; seeds E2E solo en `changelog/seeds/e2e/*.sql` (`context:e2e`).
-- [ ] Sin `sleep`/timeouts arbitrarios; flaky en cuarentena con issue y caducidad.
+- [ ] Sin `sleep`/timeouts arbitrarios; las inestables, arregladas o en cuarentena vigente (`harness quarantine check`).
 
 ## Errores comunes
 | Error | Corrección |

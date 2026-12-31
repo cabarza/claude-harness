@@ -1,6 +1,6 @@
 // Perfil del engagement activo (acuerdo §10): aislamiento por cliente y validación de remote.
-import { existsSync, readFileSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { dirname, join, resolve, sep } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import { parseYaml } from './yaml-lite.mjs';
 import { DEFAULT_PROTECTED_BRANCHES } from './policy.mjs';
@@ -75,9 +75,31 @@ export function projectSlug(p) {
 }
 
 /**
+ * ¿Hay en el disco otra carpeta, fuera de la raíz, con el mismo nombre en <config>/projects/? `acme/beta` y `acme-beta`
+ * comparten la suya, y ahí puede estar la memoria de otro cliente.
+ */
+function sharedOutside(dir, inRoot) {
+  const slug = projectSlug(dir);
+  const search = (parent, rest) => {
+    let entries;
+    try { entries = readdirSync(parent, { withFileTypes: true }); } catch { return false; }
+    return entries.some((e) => {
+      if (!e.isDirectory() && !e.isSymbolicLink()) return false;
+      const name = e.name.replace(/[^a-zA-Z0-9]/g, '-');
+      const path = join(parent, e.name);
+      if (rest !== name) return rest.startsWith(`${name}-`) && search(path, rest.slice(name.length + 1));
+      if (inRoot(path)) return false;
+      try { return !inRoot(realpathSync(path)); } catch { return false; }
+    });
+  };
+  return search(sep, slug.slice(1));
+}
+
+/**
  * Rutas permitidas: raíz del engagement, plugin del harness, scratch de Claude (tmp/claude-*), config dir del cliente,
- * allow_paths y la memoria de Claude Code de la raíz o del cwd de la sesión (si está dentro de la raíz).
- * La memoria de otras carpetas (otro cliente) sigue bloqueada.
+ * allow_paths y la memoria de Claude Code de la raíz, del cwd (si está dentro de la raíz) y de las carpetas entre ambos:
+ * la sesión pudo abrirse en cualquiera de ellas, y sus agentes trabajan dentro de un repo.
+ * La memoria de otras carpetas (otro cliente) sigue bloqueada, también si comparte nombre interno con una propia.
  * `read`: la herramienta solo lee; habilita además los resultados que Claude Code guarda de las sesiones del proyecto.
  */
 export function pathAllowed(target, profile, env = process.env, cwd = process.cwd(), { read = false } = {}) {
@@ -86,10 +108,13 @@ export function pathAllowed(target, profile, env = process.env, cwd = process.cw
   const allowed = [profile.root, ...profile.allowPaths];
   const configDir = resolve(expandHome(env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')));
   const inRoot = (x) => x === profile.root || x.startsWith(profile.root + sep);
-  for (const dir of [profile.root, ...(cwd && inRoot(resolve(cwd)) ? [resolve(cwd)] : [])]) {
+  const dirs = [profile.root];
+  if (cwd && inRoot(resolve(cwd))) for (let d = resolve(cwd); d !== profile.root; d = dirname(d)) dirs.push(d);
+  for (const dir of dirs) {
     const project = join(configDir, 'projects', projectSlug(dir));
+    if (!abs.startsWith(project + sep) || sharedOutside(dir, inRoot)) continue;
     allowed.push(join(project, 'memory'));
-    if (read && abs.startsWith(project + sep) && abs.slice(project.length + 1).split(sep)[1] === 'tool-results') return true;
+    if (read && abs.slice(project.length + 1).split(sep)[1] === 'tool-results') return true;
   }
   const tmpScratch = [tmpdir(), '/tmp'].map((t) => resolve(t));
   if (tmpScratch.some((t) => abs.startsWith(t + sep) && /^claude-/.test(abs.slice(t.length + 1)))) return true;

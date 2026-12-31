@@ -647,3 +647,53 @@ describe('merge-gate: hijo de solo contrato', () => {
     assert.ok(failed(res).includes('escenarios'), JSON.stringify(res.items));
   });
 });
+
+describe('cuarentena (§19)', () => {
+  const day = (n) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+  const F = 'src/carrito/cart.spec.ts';
+  const line = (n, name = 'inestable') => `it.skip('${name}', f); // @quarantine TND-77 ${day(n)}\n`;
+  const plain = "it('inestable', f);\n";
+  const more = "it('SC-TND-7-1 a', f);\nit('SC-TND-7-2 b', f);\n";
+  /** Hijo que cambia `base` por `head` en el archivo de pruebas. */
+  const go = async (base, head, { cases = [['SC-TND-7-1'], ['SC-TND-7-2']], files = {} } = {}) => {
+    const r = tmpRepo({ files: { [F]: more + base, 'README.md': 'x' } });
+    r.run('update-ref', `refs/remotes/origin/feature/${ID}`, 'HEAD');
+    r.run('switch', '-q', '-c', `feature/${ID}--api`);
+    r.write(F, more + head);
+    for (const [f, t] of Object.entries(files)) r.write(f, t);
+    r.write('src/carrito/cart.ts', 'export const a = 1;\n');
+    r.commit('test: carrito');
+    junit(r.dir, cases);
+    try { return await gate(r, await hub(), ['--reports', 'reports']); } finally { r.cleanup(); }
+  };
+  const item = (r) => r.items.find((i) => i.id === 'cuarentena');
+
+  test('agregar o renovar una cuarentena → human, con archivo y ticket', async () => {
+    for (const before of [plain, line(2)]) {
+      const r = await go(before, line(13));
+      assert.equal(r.decision, 'human', JSON.stringify(r.items));
+      assert.deepEqual(failed(r), ['cuarentena']);
+      assert.match(item(r).detail, /src\/carrito\/cart\.spec\.ts.*inestable.*TND-77/);
+    }
+  });
+  test('quitarla o dejarla igual → sin item', async () => {
+    for (const r of [await go(line(2), plain), await go(line(2), `// nota\n${line(2)}`)]) {
+      assert.equal(r.decision, 'merge', JSON.stringify(r.items));
+      assert.equal(item(r), undefined);
+    }
+  });
+  test('pasar o copiar la cuarentena a otra prueba con el mismo nombre → human', async () => {
+    const block = (name, body) => `describe('${name}', () => {\n${body}});\n`;
+    const [q, on] = [line(5, '401'), "it('401', f);\n"];
+    const many = Array.from({ length: 120 }, (_, i) => `it('n${i}', f);\n`).join('');
+    const before = many + block('create', q) + block('delete', on);
+    for (const after of [block('create', on) + block('delete', q), block('create', q) + block('delete', q)]) {
+      const r = await go(before, many + after);
+      assert.deepEqual([r.decision, failed(r)], ['human', ['cuarentena']]);
+    }
+  });
+  test('la prueba de un escenario propio en cuarentena → además, escenarios en ✘', async () => {
+    const r = await go('', line(13, 'SC-TND-7-2 c'), { cases: [['SC-TND-7-1']] });
+    assert.deepEqual(failed(r), ['cuarentena', 'escenarios']);
+  });
+});

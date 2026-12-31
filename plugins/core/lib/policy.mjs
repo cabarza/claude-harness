@@ -86,17 +86,14 @@ export function isThresholdConfig(p) {
 
 // Detección de debilitamiento de tests (acuerdo §19, test-integrity).
 const FOCUS_RE = /\b(?:it|test|describe|context|suite)\.only\s*\(|\b(?:fit|fdescribe|fcontext)\s*\(|\btest\.describe\.only\s*\(/;
-const SKIP_RE = /\b(?:it|test|describe|context|suite)\.(?:skip|todo)\s*\(|\b(?:xit|xdescribe|xcontext|xtest)\s*\(|\btest\.describe\.skip\s*\(|\btest\.fixme\s*\(|@Disabled\b|@Ignore\b/;
-const ISSUE_RE = /(#\d+|\b[A-Z][A-Z0-9]+-\d+\b|\bGH-\d+\b|issues\/\d+)/;
 const THRESHOLD_KEY_RE = /["']?(branches|functions|lines|statements|threshold|thresholds?|high|low|break|minimum|coveredratio|mutationThreshold|minimumCoverage|perFile)["']?\s*[:=]\s*["']?(\d+(?:\.\d+)?)|<(minimum|coveredratio|mutationThreshold|coverageThreshold)>\s*(\d+(?:\.\d+)?)/gi;
 
 export function focusViolations(addedLines) {
   return addedLines.filter((l) => FOCUS_RE.test(l));
 }
 
-export function skipViolations(addedLines) {
-  return addedLines.filter((l) => SKIP_RE.test(l) && !ISSUE_RE.test(l.replace(/\bSC-[A-Z0-9-]+-\d+\b/g, '')));
-}
+/** Contrato de la API: YAML o JSON dentro de una carpeta contracts/. Ruta relativa al repo. */
+export const isContractFile = (rel) => /(^|\/)contracts\/.+\.(ya?ml|json)$/.test(String(rel));
 
 export function extractThresholds(text) {
   const map = {};

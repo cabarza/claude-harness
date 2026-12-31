@@ -48,7 +48,7 @@ Va escrita en el workflow. Máximo 2.048 caracteres (límite de AWS), con una pr
 | S3 | Escribir solo en el bucket de estado; borrar solo el archivo de bloqueo (`*.tflock`) |
 | KMS | Cifrar y descifrar solo a través de S3, para el estado |
 
-Una denegación explícita impide escribir en SSM, Logs, CloudWatch y SNS cuando `prod` es un tramo del nombre (`/prod/`, `-prod-`, `-prod` al final), aunque el rol lo permita.
+El permiso de escritura en SSM, Logs, CloudWatch y SNS excluye los recursos donde `prod` es un tramo del nombre (`/prod/`, `-prod-`, `-prod` al final), aunque el rol lo permita. Las demás formas (`production`, `prod-` al inicio) las cubre el clasificador.
 
 Lo que AWS no puede distinguir y sigue dependiendo solo del clasificador: si un parámetro SSM es `SecureString`, si una alarma avisa a algo distinto de SNS, si se baja la retención de logs y si un tópico cambia su política de acceso.
 
@@ -60,6 +60,7 @@ Lo que AWS no puede distinguir y sigue dependiendo solo del clasificador: si un 
 Módulo nuevo `infra/tofu/modules/budget` en la plantilla `tofu`: un presupuesto mensual de costo, en USD, de toda la cuenta.
 
 - **El monto y los correos los fija una persona.** `monthly_budget_usd` y `budget_emails` no tienen valor por defecto: sin ellos, el plan falla y dice qué falta. El ejemplo `terraform.tfvars.example` los trae como espacios por llenar, sin sugerir un monto. `engagement-bootstrap` indica al agente que los pregunte y no los proponga ni los infiera.
+- **En la CI** llegan desde dos variables del repo de infra en GitHub, `INFRA_MONTHLY_BUDGET_USD` e `INFRA_BUDGET_EMAILS` (lista JSON), porque los `*.tfvars` no se versionan. El harness ya impide que el agente escriba variables `INFRA_*`. Un proyecto sin el módulo no necesita definirlas.
 - **Cambiarlos requiere aprobación:** `aws_budgets_budget` queda fuera de la lista de rutina.
 - **Avisos por correo:** 80 % del gasto real, 100 % del gasto real y 100 % de la proyección. El segundo se agrega porque AWS no proyecta hasta tener unas cinco semanas de historia.
 - Validaciones: monto mayor que 0; entre 1 y 10 correos (límite de AWS).

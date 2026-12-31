@@ -14,7 +14,7 @@ Eres el **investigador de pruebas inestables**. Lees código y corres pruebas. N
 
 ## Qué haces
 1. **Lee la prueba y el código que ejercita** antes de medir. Anota tu hipótesis.
-2. **Mide:** `harness flaky check --file <ruta> --name "<prueba>"`. Tarda varios minutos: dale un `timeout` de Bash de 10 minutos y `--max-minutes 9`. La condición en que falla orienta la causa:
+2. **Mide:** `harness flaky check --file <ruta> --name "<prueba>"`. Tarda varios minutos: dale un `timeout` de Bash de 10 minutos y `--max-minutes 9`. Si no se reproduce y cada corrida es rápida, repite con `--times 200`: una falla rara no aparece en 20. La condición en que falla orienta la causa:
 
    | Falla | Busca |
    |---|---|

@@ -298,7 +298,7 @@ Los archivos de Claude se entregan o se eliminan según elija el cliente. Criter
   - Abrir o actualizar PRs.
   - Redactar planes de despliegue.
   - Relanzar **1 vez** un job cuya falla se clasificó como **infra** (runner, red, registry o timeout), dejándolo en la bitácora.
-- **Tests flaky:** no se reintentan para "hacerlos pasar". Se abre un issue y una persona decide si va a cuarentena. Una falla que se reproduce en local nunca se reintenta.
+- **Tests flaky:** no se reintentan para "hacerlos pasar". Se investiga la causa y se arregla; si no se puede todavía, una persona decide si va a cuarentena (§19). Una falla que se reproduce en local nunca se reintenta.
 - **`/ci-fix`:** máximo 2 intentos de arreglo y después escala a una persona.
 - **El agente NUNCA:**
   - Hace merge ni aprueba PRs.
@@ -539,7 +539,8 @@ Los workflows no cambian. Estimación: unas 2 semanas.
    - La medición nunca se recorta: hay un límite de seguridad de 30 min para una corrida colgada, y se puede ampliar.
    - El ratchet en `develop` y la corrida semanal completa quedan fuera hasta tener datos de la calibración.
 4. **`test-integrity`**, como hook local y como check de la CI. Bloquea:
-   - `.only`, y `.skip`/`xit`/`@Disabled` sin un issue enlazado;
+   - `.only`, y `.skip`/`xit`/`@Disabled` sin una cuarentena vigente (cambiado el 2026-12-28; antes bastaba un issue). A un `.todo` o un skip condicional le basta el issue;
+   - cuarentenas vencidas, sin ticket, de más de 14 días o sobre el máximo, aunque el PR no las toque;
    - bajar umbrales de cobertura o de mutation;
    - `--update-snapshots` sin label;
    - editar tests fijados.
@@ -575,10 +576,11 @@ Bloquean en todos los tiers; el hook local no basta.
 
 ### Pruebas inestables (flaky)
 - Playwright usa `retries: 1` con `failOnFlakyTests: true`: el reintento **detecta** el flaky pero no lo deja pasar.
-- **Cuarentena:**
-  - El agente la propone por PR: tag `@quarantine`, issue y caducidad de 14 días. Una persona la mergea.
-  - Presupuesto: 2 % de la suite o 5 tests como máximo.
-  - Si un test caduca en cuarentena, la CI falla.
+- **Primero medir y arreglar** (2026-12-28): `harness flaky check` repite la prueba sola, con la máquina cargada y con las demás en orden aleatorio. El subagente `flaky-investigator` busca la causa y propone el arreglo; si es un error real del código, se corrige el código. No hay reintentos en la CI ni corrida nocturna.
+- **Cuarentena, como último recurso:**
+  - El agente la propone por PR con `harness quarantine add`: deja en la línea de la prueba `// @quarantine <ticket> <fecha>`, con caducidad de 14 días. Una persona la mergea siempre, también si solo renueva la fecha.
+  - Presupuesto: 5 pruebas o el 2 % de la suite, lo que sea menor (al menos 1).
+  - Si una caduca, la CI falla en todos los PR del repo.
 - **Self-healing de selectores:** solo en un commit `test(e2e): heal selector`. `test-integrity` verifica que no cambie ningún `expect`/`assert`, paso Given/When/Then ni snapshot. Si cambia algo de eso, es un cambio de spec.
 
 ### Datos de prueba
@@ -706,7 +708,7 @@ Bloquean en todos los tiers; el hook local no basta.
 2. spec-coverage = 100 %.
 3. Tokens por cambio ≤ línea base + 20 % (mediana; la línea base es lo cerrado antes de la fase).
 4. Tiempo hasta el PR verde, con E2E p95 < 15 min.
-5. Flaky < 2 %.
+5. Flaky < 2 % de las corridas de CI: cuenta cuando la misma prueba falla y pasa sobre el mismo commit, no cualquier CI relanzada (cambiado el 2026-12-28).
 6. Falsos positivos de hooks < 10 % (límite 20 %).
 7. Eficiencia del fan-out (informativa, no bloquea la fase): tiempo de pared −30 % con ≤ 1,5× tokens, si se hace la prueba comparativa.
 8. Deploys sin rollback ≥ 90 %, sin contar los que no llegaron al servidor (se informan aparte).

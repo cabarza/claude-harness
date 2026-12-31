@@ -151,6 +151,7 @@ develop ──► feature/PROJ-123-login-otp            (padre, efímera)
 | `test-writer` (Sonnet) | oleada 2 | **solo** la spec, los SC y el contrato | ver la implementación |
 | `implementer` (Sonnet) | oleada 3 | propuesta, contrato, sus rutas y sus SC | editar tests bloqueados, lockfiles ni workflows |
 | `security-privacy-reviewer` · `db-migration-reviewer` · `pipeline-security-reviewer` | si hay hallazgos o cambia la capa | el diff y los hallazgos | modificar código |
+| `flaky-investigator` (Sonnet) | `/ci-fix` sospecha de una prueba inestable | la prueba, el código y el error de la CI; corre `harness flaky check` | modificar archivos ni poner cuarentenas |
 
 ## 9. Flujo C: release y despliegue
 
@@ -182,7 +183,8 @@ Antes del primer despliegue (una vez por proyecto, lo hace una persona): aplicar
 | Situación | Qué hacer |
 |---|---|
 | La CI falla en el PR | `/ci-fix`. Si es infra, relanza el job tú |
-| Test flaky | El agente propone la cuarentena (`@quarantine`, issue, 14 días); tú la apruebas en el PR |
+| Prueba inestable (flaky) | `/ci-fix` la mide y propone el arreglo. Si no se puede todavía, el agente propone una cuarentena de 14 días y tú la apruebas en el PR (ver §22) |
+| `test-integrity` falla por una cuarentena vencida | Bloquea todos los PR del repo: arréglala y reactívala, o renuévala (ver §22) |
 | E2E rota por un selector | El agente solo puede arreglar el localizador (commit `test(e2e): heal selector`); si cambia una aserción, es un cambio de spec |
 | Un hook bloquea algo legítimo | No lo desactives: regístralo como falso positivo. Si un hook pasa del 20 % de falsos positivos, se ajusta |
 | Mutation bajo el umbral | Faltan aserciones: el `test-writer` las refuerza desde la lista de `harness mutation report`; el mínimo es del harness y no se baja (ver §21) |
@@ -513,3 +515,54 @@ harness mutation report --change PROJ-126-crear-pedido   # resumen para el cuerp
 **Si las pruebas con Testcontainers fallan en local** con `Log stream ended and message "/.*Started.*/"`, el contenedor de limpieza Ryuk no alcanza a Docker: usa `TESTCONTAINERS_RYUK_DISABLED=true`, solo en tu máquina. `task mutation` no usa Testcontainers.
 
 Riesgo aceptado: la evidencia la produce la misma máquina donde trabaja el agente.
+
+## 22. Pruebas inestables (`harness flaky` y `harness quarantine`)
+
+Una prueba inestable falla y pasa sin que cambie el código. Se arregla su causa; la CI no se relanza para «hacerla pasar».
+
+**1. Medir.** Repite la prueba sola, sola con la máquina cargada, y con las demás en orden aleatorio:
+
+```bash
+harness flaky check --file test/pedidos.int-spec.ts --name "SC-PROJ-126-4"
+```
+
+| Resultado | Salida | Qué hacer |
+|---|---|---|
+| Inestable | 1 | Buscar la causa en la condición que falló |
+| Falla siempre | 1 | No es inestable: corregir el código o la prueba |
+| No se reprodujo | 0 | No prueba que sea estable, porque tu máquina no es la de la CI. Deja el ticket abierto con la evidencia |
+| Sin medición | 2 | Revisar `task test:repeat`: el comando muestra sus últimas líneas |
+
+Con 20 repeticiones se ven las pruebas que fallan seguido. Si la CI falla rara vez, sube `--times` (hasta 200): el informe dice qué frecuencia puede pasar inadvertida. Conviene que la prueba use servicios ya levantados, para que cada repetición tarde poco.
+
+Si en una corrida varias pruebas caen con el mismo error (sin red, sin espacio, un servicio caído), falló el ambiente y esa corrida no cuenta.
+
+Tarda hasta 15 minutos (`--max-minutes`) y usa casi todos los núcleos. Se puede cortar con Ctrl-C.
+
+**2. Arreglar.** `/ci-fix` llama al subagente `flaky-investigator`, que entrega causa y arreglo. Después se repite la medición. Si dos operaciones pueden cruzarse también en producción, el error está en el código, no en la prueba.
+
+**3. Cuarentena, solo si no hay arreglo todavía:**
+
+```bash
+harness quarantine add --file test/pedidos.int-spec.ts --name "SC-PROJ-126-4" --issue PROJ-140
+harness quarantine list      # cuáles hay y cuántos días les quedan
+harness quarantine remove --file test/pedidos.int-spec.ts --name "SC-PROJ-126-4"
+```
+
+- La prueba queda desactivada, con el ticket y la fecha en su misma línea. Vence en 14 días.
+- Máximo a la vez: 5 pruebas o el 2 % del total, lo que sea menor (al menos 1).
+- El merge bot te deja siempre el PR que la agrega o la renueva.
+- **Cuando vence**, `test-integrity` falla en todos los PR del repo. Arréglala y usa `remove`; para renovarla, `remove` y después `add`.
+- Un repo cuya CI no corre `harness test-integrity` solo ve el vencimiento en el merge bot. Agrégalo a su CI.
+- Un `.skip` nuevo sin esta marca no pasa, aunque tenga ticket. Los que ya existían no se tocan.
+
+**Adoptarlo en un repo:** la plantilla `nest` ya lo trae. En uno que ya existe con Jest, copia `scripts/test-repeat.mjs` de la plantilla, instala `jest-junit` y agrega la tarea `test:repeat`. Con otra herramienta, la tarea recibe:
+
+| Variable | Significado |
+|---|---|
+| `HARNESS_TEST_FILE` | Archivo de la prueba; vacío = todas |
+| `HARNESS_TEST_NAME` | Nombre, o una parte, como texto literal; vacío = todas |
+| `HARNESS_TEST_RANDOM` | `1` = orden aleatorio |
+| `HARNESS_TEST_REPORTS` | Carpeta donde dejar el JUnit |
+
+**Métrica:** `flaky` cuenta las corridas de CI donde la misma prueba falló y pasó sobre el mismo commit, según los artefactos `junit*` de cada intento, y nombra las pruebas. Si no se pueden leer, la corrida cuenta y sale un aviso.

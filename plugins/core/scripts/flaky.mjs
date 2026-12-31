@@ -66,15 +66,25 @@ function containers(env) {
 /** Parte del nombre que no cambia entre los casos de un it.each. */
 const fixedPart = (name) => name.split(/%[a-zA-Z#$%]|\$\{?\w/)[0].trim();
 
+const firstLine = (error) => (error ?? '').split('\n')[0].replace(/\d+/g, '#').trim();
+/** Otras pruebas que tienen que caer con el mismo error para culpar al ambiente. */
+const ENVIRONMENT = 5;
+
+/** ¿Falló el ambiente? Muchas pruebas caen con el mismo error, y no es una comprobación. */
+function environmentError(mine, others) {
+  const line = firstLine(mine);
+  if (!line || /\bexpect\(|AssertionError/.test(line)) return false;
+  return others.filter((c) => firstLine(c.error) === line).length >= ENVIRONMENT;
+}
+
 /** Estado de la prueba pedida en los JUnit de una corrida, y qué otras fallaron. */
 function readRun(dir, name) {
   const cases = walk(dir).filter((f) => f.endsWith('.xml')).flatMap((f) => parseJUnit(readFileSync(f, 'utf8'), { detail: true }));
   const mine = cases.filter((c) => c.status !== 'skipped' && `${c.classname} ${c.name}`.includes(name));
   const bad = mine.find((c) => c.status === 'failed');
-  return {
-    status: bad ? 'failed' : mine.length ? 'passed' : 'missing', error: bad?.error,
-    others: cases.filter((c) => c.status === 'failed' && !mine.includes(c)).map((c) => c.name),
-  };
+  const others = cases.filter((c) => c.status === 'failed' && !mine.includes(c));
+  if (bad && environmentError(bad.error, others)) return { status: 'missing', environment: bad.error.split('\n')[0].trim(), others: [] };
+  return { status: bad ? 'failed' : mine.length ? 'passed' : 'missing', error: bad?.error, others: others.map((c) => c.name) };
 }
 
 const tail = (file) => { try { return readFileSync(file, 'utf8').trim().split('\n').slice(-15).join('\n'); } catch { return ''; } };
@@ -114,7 +124,7 @@ async function measure(ctx, o, root) {
         if (r.stopped) { stopped = r.stopped; break; }
         const result = r.error ? { status: 'missing', others: [] } : readRun(dir, o.name);
         runs.push({ condition, ...result });
-        if (result.status === 'missing') log = r.error ? r.error.message : tail(file);
+        if (result.status === 'missing') log = r.error?.message ?? result.environment ?? tail(file);
         ctx.stderr.write(`${condition} ${i}/${times}: ${{ passed: 'pasa', failed: 'FALLA', missing: 'sin medir' }[result.status]}\n`);
         rmSync(dir, { recursive: true, force: true });
         if (runs.length === 2 && runs.every((x) => x.status === 'missing')) return { runs, stopped, log, plan };
@@ -150,6 +160,11 @@ function report(ctx, o, { runs, stopped, log, plan }) {
   }
   const first = runs.find((r) => r.status === 'failed');
   if (first) ctx.stdout.write(`\nPrimer error (${first.condition.toLowerCase()}):\n${(first.error || 'sin detalle en el JUnit').split('\n').slice(0, 15).map((l) => `    ${l}`).join('\n')}\n`);
+  const broken = runs.filter((r) => r.environment);
+  if (broken.length) ctx.stdout.write(`\n${broken.length} corrida(s) no cuentan porque falló el ambiente (varias pruebas cayeron con el mismo error): ${broken[0].environment}\n`);
+  // Con n corridas sin fallas, una prueba que falla menos de 3/n puede pasar inadvertida (95 % de confianza).
+  const passes = plan.map(({ condition }) => runs.filter((r) => r.condition === condition && r.status === 'passed').length);
+  if (verdict === 'no-reproducida') ctx.stdout.write(`\nSi falla en menos de 1 de cada ${Math.max(2, Math.round(Math.max(...passes) / 3))} corridas, esta medición puede no verlo: repite con --times más alto.\n`);
   const others = [...new Set(runs.flatMap((r) => r.others))];
   if (others.length) ctx.stdout.write(`\nTambién fallaron: ${others.slice(0, 5).join('; ')}${others.length > 5 ? ` y ${others.length - 5} más` : ''}.\n`);
   if (!measured && !stopped) ctx.stderr.write(`harness flaky: Sin medición: \`task test:repeat\` no dejó un JUnit con la prueba «${o.name}».${log ? ` Últimas líneas:\n${log}` : ''}\n`);
@@ -178,7 +193,7 @@ export async function run(argv, ctx) {
     }
     let tasks = '';
     try { tasks = execFileSync('task', ['--list-all'], { cwd: root, env: ctx.env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 30_000 }); } catch { /* se informa abajo */ }
-    if (!/\btest:repeat\b/.test(tasks)) throw new UsageError('el repo no tiene la tarea `test:repeat` (o `task` no está instalado). Cómo agregarla: docs/GUIA.md del harness, «Pruebas inestables».');
+    if (!/\btest:repeat\b/.test(tasks)) throw new UsageError('el repo no tiene la tarea `test:repeat` (o `task` no está instalado). Cómo agregarla: docs/GUIA.md del harness, §22.');
     const before = containers(ctx.env);
     const code = report(ctx, o, await measure(ctx, o, root));
     const left = [...containers(ctx.env)].filter((c) => !before.has(c));

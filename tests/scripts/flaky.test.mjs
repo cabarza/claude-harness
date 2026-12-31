@@ -99,6 +99,20 @@ describe('harness flaky check', () => {
     assert.equal(r.code, 0);
     assert.match(r.out, /También fallaron: x otra/);
   });
+  test('falla del ambiente (muchas pruebas con el mismo error): no cuenta como falla de la prueba', async () => {
+    const all = (error) => xml([['SC-PROJ-1-5 cierra', error(0)], ...[1, 2, 3, 4, 5].map((i) => [`otra ${i}`, error(i)])]);
+    const only3 = (s) => go(`if [ -n "$HARNESS_TEST_RANDOM" ] && [ $N = 9 ]; then ${put(s)}; exit 1; else ${put(OK)}; fi`);
+    const env = await only3(all((i) => `Error: (HTTP code 400) sin redes en 127.0.0.1:300${i}`));
+    assert.equal(env.code, 0);
+    assert.match(env.out, /orden aleatorio: falló 0 de 3 \(1 sin medir\)/);
+    assert.match(env.out, /ambiente.*sin redes/);
+    // Datos compartidos: el mismo tipo de comprobación falla en varias, y eso sí es un hallazgo.
+    assert.equal((await only3(all(() => 'Error: expect(received).toBe(expected)&#10;Expected: 1'))).code, 1);
+    assert.equal((await only3(all((i) => `Error: ${'abcdef'[i]}`))).code, 1);
+  });
+  test('si no se reproduce, dice qué tan seguido podría fallar igual', async () => {
+    assert.match((await go(put(OK), { argv: [...ARGS.slice(0, 5), '--times', '12'] })).out, /menos de 1 de cada 4 corridas/);
+  });
   test('it.each: busca por la parte fija del nombre', async () => {
     const r = await go(put(xml([['SC-PROJ-1-6 caso 1 fin']])), { argv: [...ARGS.slice(0, 4), 'SC-PROJ-1-6', '--times', '1'] });
     assert.equal(r.code, 0, r.err);

@@ -101,6 +101,7 @@ jobs:
           exit "$code"
       # Lo que plan-gate deja aplicar solo, y nada más. Máximo 2048 caracteres (límite de AWS).
       - name: Sesión de rutina
+        id: rutina
         if: steps.gate.outputs.permisos != 'completos'
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
@@ -135,16 +136,17 @@ jobs:
         id: apply
         run: tofu -chdir=infra/tofu/providers/aws apply -input=false tfplan
       - name: Explicar un rechazo de AWS
-        if: failure() && steps.apply.outcome == 'failure' && steps.gate.outputs.permisos != 'completos'
+        if: failure() && (steps.rutina.outcome == 'failure' || steps.apply.outcome == 'failure') && steps.gate.outputs.permisos != 'completos'
         env:
           DIGEST: ${{ steps.gate.outputs.digest }}
           REPO: ${{ github.repository }}
         run: |
           {
-            echo "### El apply falló con los permisos de rutina"
+            echo "### No se pudo aplicar con los permisos de rutina"
             echo
             echo "Si el error es de permisos (AccessDenied), revisa el plan y apruébalo para aplicarlo con el rol completo:"
             echo "    gh workflow run infra-apply.yml -R $REPO --ref develop -f aprobar=$DIGEST"
             echo
             echo "Si alcanzó a aplicarse una parte, el plan cambió: esa corrida entrega un digest nuevo para aprobar."
+            echo "Si quedó un recurso a medio crear, el plan lo reemplaza y además hace falta INFRA_ALLOW_DESTROY=true."
           } >> "$GITHUB_STEP_SUMMARY"

@@ -56,6 +56,8 @@ Lo que AWS no puede distinguir y sigue dependiendo solo del clasificador: si un 
 - **Solo tags:** hoy es `auto` para cualquier tipo de recurso. Pasa a serlo solo para los cinco tipos de rutina; en los demás pide aprobación. Cubrirlos todos exigiría permisos de tags en cada servicio, y los tags `Project` y `Env` deciden a qué máquinas puede desplegar la CI.
 - **Salida para un rechazo de AWS:** si AWS rechaza un plan `auto`, el job falla y el resumen trae el digest y el comando para aprobar. Hoy el digest se ignora cuando el veredicto es `auto`; pasa a valer también ahí, y habilita la sesión completa. Si alcanzó a aplicarse una parte, el plan cambió: la corrida siguiente entrega el digest nuevo.
 
+Ajustes tras la revisión, todos más estrictos: también piden aprobación quitar la retención de un log group, cambiar su clave de cifrado y cambiar el tipo o el `set_identifier` de un registro DNS (la sesión de rutina los rechazaría), y un nombre DNS cuyo único `dev` es el dominio `.dev`. La explicación del rechazo también aparece si AWS no entrega la sesión de rutina.
+
 ### Presupuesto
 Módulo nuevo `infra/tofu/modules/budget` en la plantilla `tofu`: un presupuesto mensual de costo, en USD, de toda la cuenta.
 

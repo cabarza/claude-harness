@@ -360,8 +360,8 @@ Al mergear a `develop` en el repo de infra, `infra-apply.yml` planifica, clasifi
 | Se aplica solo | Espera tu aprobación |
 |---|---|
 | Parámetros SSM `String`/`StringList` | Borrar, reemplazar, importar o mover recursos |
-| Log groups (sin bajar la retención) y alarmas que avisan por SNS | IAM, red, cómputo y cualquier tipo fuera de la lista |
-| Tópicos SNS sin política; DNS A/AAAA/CNAME con `staging` o `dev` en el nombre | Todo lo de prod y los `SecureString` |
+| Log groups (sin bajar ni quitar la retención, ni cambiar su clave) y alarmas que avisan por SNS | IAM, red, cómputo y cualquier tipo fuera de la lista |
+| Tópicos SNS sin política; DNS A/AAAA/CNAME con `staging` o `dev` en el nombre (un dominio `.dev` no cuenta) | Todo lo de prod y los `SecureString` |
 | Cambios que solo tocan tags, en los tipos de arriba | `provisioner`, data `external`/`http`, proveedores distintos de AWS |
 
 La lista vive en el CLI del harness: el repo de infra no puede ampliarla.
@@ -376,7 +376,9 @@ La lista vive en el CLI del harness: el repo de infra no puede ampliarla.
 
 AWS no distingue un `SecureString`, el destino de una alarma, una retención de logs más baja ni la política de un tópico: eso lo decide solo el clasificador. El recorte tampoco protege si alguien cambia el workflow; por eso ese cambio no lo mergea el bot.
 
-**Si AWS rechaza un cambio rutinario** (`AccessDenied`), la corrida falla y el resumen trae el comando para aprobar ese plan con el rol completo. Si alcanzó a aplicarse una parte, el digest ya cambió: esa corrida se detiene de nuevo y entrega el que sirve.
+**Si AWS rechaza un cambio rutinario** (`AccessDenied`), la corrida falla y el resumen trae el comando para aprobar ese plan con el rol completo. Si alcanzó a aplicarse una parte, el digest ya cambió: esa corrida se detiene de nuevo y entrega el que sirve. Si quedó un recurso a medio crear, el plan lo reemplaza y además hace falta `INFRA_ALLOW_DESTROY=true`.
+
+No está soportado un proveedor o backend con `assume_role`, ni el cifrado de estado de OpenTofu con `aws_kms`: la sesión de lectura no los permite y el plan falla.
 
 **Aprobar.** La corrida detenida trae en su resumen el veredicto, el motivo por recurso, el digest y el comando:
 ```bash

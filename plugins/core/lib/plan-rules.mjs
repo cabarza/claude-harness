@@ -49,6 +49,8 @@ const RULES = {
     const out = need(change, ['name', 'retention_in_days']);
     const days = (s) => s?.retention_in_days || Infinity; // 0 o ausente = sin límite
     if (before && days(after) < days(before)) out.push('baja la retención de logs');
+    if (before && days(before) !== Infinity && days(after) === Infinity) out.push('quita la retención de logs');
+    if (before && (unknown(change, 'kms_key_id') || (before.kms_key_id || null) !== (after?.kms_key_id || null))) out.push('cambia la clave de cifrado de los logs');
     return out;
   },
   aws_cloudwatch_metric_alarm(change) {
@@ -68,7 +70,11 @@ const RULES = {
     const out = need(change, ['name', 'type']);
     if ([before, after].some((s) => s && !DNS_TYPES.has(s.type))) out.push('solo registros A, AAAA o CNAME');
     if (mayOverwrite(change, conf, 'allow_overwrite')) out.push('allow_overwrite pisa un registro que ya existe');
-    if (!String(after?.name ?? '').split('.').some((l) => l === 'staging' || l === 'dev')) out.push('el nombre no tiene la etiqueta staging o dev');
+    // El proveedor borra y vuelve a crear el registro.
+    if (before && ['type', 'set_identifier'].some((k) => (before[k] || null) !== (after?.[k] || null))) out.push('cambia el tipo o el set_identifier del registro');
+    // «dev» al final es el dominio .dev, no un ambiente.
+    const labels = String(after?.name ?? '').replace(/\.$/, '').split('.');
+    if (!labels.includes('staging') && !labels.slice(0, -1).includes('dev')) out.push('el nombre no tiene la etiqueta staging o dev');
     return out;
   },
 };

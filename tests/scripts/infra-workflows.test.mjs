@@ -127,12 +127,14 @@ describe('infra-apply.yml: permisos de cada sesión', () => {
 
   test('un rechazo de AWS deja en el resumen cómo aprobar el plan', () => {
     const step = all[at('Explicar un rechazo de AWS')];
-    assert.equal(step.if, "failure() && steps.apply.outcome == 'failure' && steps.gate.outputs.permisos != 'completos'");
+    assert.equal(step.if, "failure() && (steps.rutina.outcome == 'failure' || steps.apply.outcome == 'failure') && steps.gate.outputs.permisos != 'completos'");
+    assert.match(session('Sesión de rutina').text, /\n        id: rutina\n/);
     assert.match(all[at('Apply del plan')].text, /\n        id: apply\n/);
     const { status, summary } = execute(script(wf, 'Explicar un rechazo de AWS'), 0, { env: { DIGEST: 'abc123' } });
     assert.equal(status, 0);
     assert.match(summary, /gh workflow run infra-apply\.yml -R acme\/infra --ref develop -f aprobar=abc123/);
     assert.match(summary, /digest nuevo/);
+    assert.match(summary, /INFRA_ALLOW_DESTROY=true/, 'un recurso a medio crear se reemplaza');
   });
 
   describe('política de rutina', () => {

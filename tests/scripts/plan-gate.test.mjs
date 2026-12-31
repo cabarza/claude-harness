@@ -38,7 +38,7 @@ describe('classifyPlan: se aplica solo', () => {
     'alarma que avisa a SNS': create('aws_cloudwatch_metric_alarm', alarm),
     'tópico SNS sin política': create('aws_sns_topic', { name: 'acme-staging-alerts' }, { unknown: { policy: true, arn: true } }),
     'DNS de staging': create('aws_route53_record', dns),
-    'solo tags en un security group': update('aws_security_group', sg, { ...sg, tags: { a: '2' }, tags_all: { a: '2' } }),
+    'solo tags en un log group': update('aws_cloudwatch_log_group', { ...logs(7), tags: { a: '1' } }, { ...logs(7), tags: { a: '2' } }),
   };
   for (const [name, changes] of Object.entries(cases)) test(name, () => assert.equal(verdict(changes), 'auto'));
 });
@@ -53,6 +53,7 @@ describe('classifyPlan: espera a una persona', () => {
     'rol IAM': create('aws_iam_role', { name: 'r' }),
     'security group nuevo': create('aws_security_group', sg),
     'security group cambia ingress': update('aws_security_group', sg, { ...sg, ingress: [{ from_port: 22 }] }),
+    'solo tags en un security group': update('aws_security_group', sg, { ...sg, tags: { a: '2' }, tags_all: { a: '2' } }),
     'tags más un valor desconocido': update('aws_security_group', sg, { ...sg, tags: {} }, { unknown: { ingress: [{ cidr_blocks: true }] } }),
     SecureString: create('aws_ssm_parameter', { ...ssm, type: 'SecureString' }),
     'deja de ser SecureString': update('aws_ssm_parameter', { ...ssm, type: 'SecureString' }, ssm),
@@ -197,6 +198,19 @@ describe('harness plan-gate', () => {
     assert.equal(JSON.parse(ok.stdout).approved, true);
     assert.equal((await gate(denied, ['--approve', digest(allowed)])).code, 4);
     assert.equal((await gate(denied, ['--approve', ''])).code, 4);
+  });
+
+  test('permisos: rutina en auto, completos solo con el digest, nada si espera', async () => {
+    const perms = async (p, args = []) => {
+      const text = /^permisos: (.*)$/m.exec((await gate(p, args)).stdout)?.[1] ?? null;
+      assert.equal(JSON.parse((await gate(p, [...args, '--json'])).stdout).permissions, text);
+      return text;
+    };
+    assert.equal(await perms(allowed), 'rutina');
+    assert.equal(await perms(allowed, ['--approve', digest(denied)]), 'rutina');
+    assert.equal(await perms(allowed, ['--approve', digest(allowed)]), 'completos');
+    assert.equal(await perms(denied), null);
+    assert.equal(await perms(denied, ['--approve', digest(denied)]), 'completos');
   });
 
   test('un plan ilegible sale con 1 aunque se apruebe', async () => {

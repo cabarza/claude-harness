@@ -73,6 +73,9 @@ const RULES = {
   },
 };
 
+/** Tipos que se pueden aplicar solos. La sesión de rutina de infra-apply.yml debe tener permiso para cada uno. */
+export const ROUTINE_TYPES = Object.keys(RULES);
+
 const onlyTags = ({ actions, before, after, after_unknown: u }) => {
   if (actions.join() !== 'update' || !before || !after) return false;
   const rest = (s) => canonical(Object.fromEntries(Object.entries(s).filter(([k]) => !TAGS.has(k))));
@@ -99,9 +102,9 @@ function reasonsFor(r, conf) {
   if (r.change.importing) out.push('importa un recurso existente');
   if (r.previous_address) out.push('cambia la dirección de un recurso');
   if ([r.address, ...identity(r.change.before), ...identity(r.change.after)].some((s) => PROD.test(s))) out.push('es de prod');
-  if (out.length || onlyTags(r.change)) return out;
-  const rule = Object.hasOwn(RULES, r.type) ? RULES[r.type] : null;
-  return rule ? rule(r.change, conf) : [`el tipo ${r.type} no está en la lista de lo permitido`];
+  if (out.length) return out;
+  if (!ROUTINE_TYPES.includes(r.type)) return [`el tipo ${r.type} no está en la lista de lo permitido`];
+  return onlyTags(r.change) ? out : RULES[r.type](r.change, conf);
 }
 
 function globalReasons(plan, resources) {
